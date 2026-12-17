@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "release:local": "bash scripts/release-local.sh",
     "install:local": "bash scripts/install-local.sh",
-    "version:bump": "node scripts/bump-version.mjs"
+    "version:bump": "node scripts/bump-version.mjs",
+    "version": "node scripts/bump-version.mjs --sync && git add src-tauri/Cargo.toml src-tauri/Cargo.lock"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
