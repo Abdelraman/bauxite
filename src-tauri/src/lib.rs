@@ -657,20 +657,22 @@ fn settings_set_auto_config_cache(app: AppHandle, on: bool) -> Result<Settings, 
 }
 
 /// Turns auto-start off (`off`) or back on for one service of one project.
+/// Opt-in services (Vite, Octane) are kept in `enabled_services`, the rest in `disabled_services`.
 #[tauri::command]
 fn settings_set_service_disabled(app: AppHandle, path: String, kind: String, off: bool) -> Result<Settings, String> {
-    let kind = autostart::Kind::parse(&kind)?.id().to_string();
+    let kind = autostart::Kind::parse(&kind)?;
     project_path(&app, &path)?;
     let dir = config_dir(&app)?;
     let mut s = settings::load(&dir);
-    let list = s.disabled_services.entry(path.clone()).or_default();
-    list.retain(|k| *k != kind);
-    if off {
-        list.push(kind);
+    let (map, add) = if kind.opt_in() { (&mut s.enabled_services, !off) } else { (&mut s.disabled_services, off) };
+    let list = map.entry(path.clone()).or_default();
+    list.retain(|k| k != kind.id());
+    if add {
+        list.push(kind.id().to_string());
         list.sort();
     }
     if list.is_empty() {
-        s.disabled_services.remove(&path);
+        map.remove(&path);
     }
     settings::save(&dir, &s)?;
     Ok(s)

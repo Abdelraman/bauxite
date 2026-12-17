@@ -12,6 +12,7 @@ pub const NODE_MAJORS: [&str; 3] = ["26", "24", "22"];
 pub const NODE_DEFAULT: &str = "22";
 
 /// Root password the database items suggest; people can change it before installing.
+#[cfg(test)]
 pub const DEFAULT_DB_PASSWORD: &str = "password";
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]

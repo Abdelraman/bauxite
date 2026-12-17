@@ -11,7 +11,7 @@ use crate::nginx;
 use crate::octane;
 use crate::orb;
 use crate::projects::{self, Kind as ProjectKind};
-use crate::queue::{LogLine, Queues, Spawn, WorkerInfo};
+use crate::queue::{self, LogLine, Queues, Spawn, WorkerInfo};
 use crate::reverb;
 use crate::settings;
 use serde::{Deserialize, Serialize};
@@ -56,6 +56,13 @@ impl Kind {
 
     pub fn parse(s: &str) -> Result<Kind, String> {
         Kind::ALL.into_iter().find(|k| k.id() == s).ok_or_else(|| format!("unknown service: {s}"))
+    }
+
+    /// Off unless turned on per project: Vite eats CPU in the machine (file
+    /// watching over the Mac share) and makes pages load unbundled modules;
+    /// nginx doesn't route `.test` sites to Octane, so it only costs.
+    pub fn opt_in(self) -> bool {
+        matches!(self, Kind::Vite | Kind::Octane)
     }
 
     /// The command as shown in the UI.
@@ -215,14 +222,11 @@ fn spawn_spec(kind: Kind, auto: bool, octane_port: u16, dir: &Path) -> Spawn {
             argv: vec!["bash".into(), "-lc".into(), VITE_SCRIPT.into(), "bauxite-vite".into()],
             label: None,
             auto,
-            tree: true,
         },
-        // octane:start runs the server as a child process: stop both. The
-        // label carries the port, so the next Octane picks another one.
+        // The label carries the port, so the next Octane picks another one.
         Kind::Octane => {
             let mut s = Spawn::artisan(octane::start_args(dir, octane_port), Some(octane_port.to_string()));
             s.auto = auto;
-            s.tree = true;
             s
         }
     }
@@ -499,11 +503,25 @@ impl Autostart {
     }
 
     fn watch_loop(&self, app: &AppHandle) {
+        let mut swept: Vec<String> = vec![];
         loop {
             let Some(machine) = self.machine.lock().unwrap().clone() else {
                 std::thread::sleep(Duration::from_secs(2));
                 continue;
             };
+            // Services an earlier Bauxite left running are unknown to this one,
+            // so a visit would start them a second time: stop them first.
+            if !swept.contains(&machine) {
+                match queue::sweep_orphans(&machine) {
+                    Ok(n) => {
+                        swept.push(machine.clone());
+                        if n > 0 {
+                            eprintln!("auto-start: stopped {n} processes left by an earlier Bauxite in {machine}");
+                        }
+                    }
+                    Err(e) => eprintln!("auto-start: couldn't look for leftover processes in {machine}: {e}"),
+                }
+            }
             if let Err(e) = nginx::ensure_visit_log(&machine) {
                 self.set_status(app, |s| {
                     s.watching = false;
@@ -575,13 +593,22 @@ impl Autostart {
     }
 }
 
+/// The services auto-start leaves alone in `path`: the ones turned off, and
+/// the opt-in ones not turned on.
 fn disabled_for(app: &AppHandle, path: &str) -> Vec<Kind> {
     let Ok(dir) = crate::config_dir(app) else { return vec![] };
-    settings::load(&dir)
-        .disabled_services
-        .get(path)
-        .map(|v| v.iter().filter_map(|s| Kind::parse(s).ok()).collect())
-        .unwrap_or_default()
+    disabled_in(&settings::load(&dir), path)
+}
+
+fn disabled_in(s: &settings::Settings, path: &str) -> Vec<Kind> {
+    let list = |m: &std::collections::BTreeMap<String, Vec<String>>| -> Vec<Kind> {
+        m.get(path).map(|v| v.iter().filter_map(|s| Kind::parse(s).ok()).collect()).unwrap_or_default()
+    };
+    let (off, on) = (list(&s.disabled_services), list(&s.enabled_services));
+    Kind::ALL
+        .into_iter()
+        .filter(|k| if k.opt_in() { !on.contains(k) } else { off.contains(k) })
+        .collect()
 }
 
 #[cfg(test)]
@@ -674,6 +701,16 @@ mod tests {
         assert_eq!(project_for(&d, &format!("/mnt/mac{}/nope", d.display())), None);
         assert_eq!(project_for(&d, "/mnt/mac/elsewhere/dine"), None);
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn vite_and_octane_are_opt_in() {
+        let mut s = settings::Settings::default();
+        assert_eq!(disabled_in(&s, "/p"), [Kind::Vite, Kind::Octane]);
+        s.disabled_services.insert("/p".into(), vec!["horizon".into()]);
+        s.enabled_services.insert("/p".into(), vec!["vite".into()]);
+        assert_eq!(disabled_in(&s, "/p"), [Kind::Horizon, Kind::Octane]);
+        assert_eq!(disabled_in(&s, "/other"), [Kind::Vite, Kind::Octane]);
     }
 
     #[test]

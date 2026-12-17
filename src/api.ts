@@ -158,6 +158,8 @@ export type Settings = {
   autoServices: boolean;
   /** Services auto-start leaves alone, by project path. */
   disabledServices: Record<string, AutoKind[]>;
+  /** Opt-in services (Vite, Octane) turned on for auto-start, by project path. */
+  enabledServices: Record<string, AutoKind[]>;
   /** Laravel: run `php artisan config:cache` when `.env` changes. */
   autoConfigCache: boolean;
   /** `https://<folder>.test` is set up. */

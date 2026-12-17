@@ -14,6 +14,7 @@ pub const DAEMON: &str = include_str!("../scripts/rust-apps.py");
 /// Installs the daemon and its unit, and retires orb-dev's orb-rust.
 const INSTALL_SCRIPT: &str = include_str!("../scripts/rust-apps.sh");
 /// The nginx map the daemon writes. Its presence turns on the Rust blocks of the site.
+#[cfg(test)]
 pub const MAP_CONF: &str = "/etc/nginx/conf.d/bauxite-rust.conf";
 
 /// Makes sure the daemon is installed for `root` (the projects folder as the

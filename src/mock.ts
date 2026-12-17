@@ -107,7 +107,9 @@ const mails: any[] = [
 ];
 let mailEnv = { hasEnv: true, mailer: "log", host: "127.0.0.1", port: "2525", username: null as string | null, from: "hello@example.com", tag: "dine", ready: false };
 
-let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: { laravel: ["php artisan migrate:fresh --seed", "npm run dev"], "laravel-rust": ["cargo run"] } as Record<string, string[]>, uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites") };
+/** Auto-start leaves these alone unless turned on per project. */
+const OPT_IN = ["vite", "octane"];
+let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: { laravel: ["php artisan migrate:fresh --seed", "npm run dev"], "laravel-rust": ["cargo run"] } as Record<string, string[]>, uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, enabledServices: { "/Users/you/www/dine": ["vite"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites") };
 
 // Auto-start: dine was opened a few minutes ago, so its services run.
 const AUTO: [string, string, string][] = [
@@ -346,8 +348,9 @@ export function installMocks() {
         case "autostart_workers": return Object.values(autoWorkers).filter((w) => !["reverb", "horizon", "queue"].some((k) => w.path.endsWith(`#${k}`)));
         case "autostart_services": {
           if (!args.path.endsWith("/dine")) return [];
-          const off = settings.disabledServices[args.path] ?? [];
-          return AUTO.map(([kind, command, reason]) => ({ kind, command, reason, disabled: off.includes(kind), key: autoKey(args.path, kind), worker: autoWorkers[autoKey(args.path, kind)] ?? null }));
+          const off = settings.disabledServices[args.path] ?? [], on = settings.enabledServices[args.path] ?? [];
+          const isOff = (k: string) => (OPT_IN.includes(k) ? !on.includes(k) : off.includes(k));
+          return AUTO.map(([kind, command, reason]) => ({ kind, command, reason, disabled: isOff(kind), key: autoKey(args.path, kind), worker: autoWorkers[autoKey(args.path, kind)] ?? null }));
         }
         case "octane_info": return { server: "frankenphp", serverFrom: ".env", port: 8000, fixedPort: false, version: "2.13.1", binary: "frankenphp", hasBinary: true, linuxBinary: true, canWatch: args.path.endsWith("/bil") };
         case "vite_info": return { devScript: "vite", viteVersion: "8.0.12", hasNodeModules: true, configFile: "vite.config.js", hotUrl: autoWorkers[autoKey(args.path, "vite")]?.running ? "https://dine.test:5173" : null };
@@ -382,9 +385,10 @@ export function installMocks() {
         case "update_restart_impact": return { terminals: termSeq ? 1 : 0, services: Object.values(workers).filter((w: any) => w.running).length };
         case "settings_set_auto_config_cache": return (settings = { ...settings, autoConfigCache: args.on });
         case "settings_set_service_disabled": {
-          const cur = (settings.disabledServices[args.path] ?? []).filter((k) => k !== args.kind);
-          if (args.off) cur.push(args.kind);
-          settings = { ...settings, disabledServices: { ...settings.disabledServices, [args.path]: cur } };
+          const field = OPT_IN.includes(args.kind) ? "enabledServices" : "disabledServices";
+          const cur = (settings[field][args.path] ?? []).filter((k) => k !== args.kind);
+          if (args.off !== (field === "enabledServices")) cur.push(args.kind);
+          settings = { ...settings, [field]: { ...settings[field], [args.path]: cur } };
           return settings;
         }
         case "services_list": return services;

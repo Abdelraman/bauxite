@@ -27,6 +27,8 @@ pub struct Settings {
     pub auto_services: bool,
     /// Services auto-start leaves alone, by project path (`reverb`, `horizon`, `vite`…).
     pub disabled_services: BTreeMap<String, Vec<String>>,
+    /// Opt-in services (Vite, Octane) turned on for auto-start, by project path.
+    pub enabled_services: BTreeMap<String, Vec<String>>,
     /// Laravel projects: run `php artisan config:cache` when `.env` changes.
     #[serde(default = "yes")]
     pub auto_config_cache: bool,
@@ -52,6 +54,7 @@ impl Default for Settings {
             terminal_line_height: None,
             auto_services: true,
             disabled_services: BTreeMap::new(),
+            enabled_services: BTreeMap::new(),
             auto_config_cache: true,
             sites_enabled: false,
             auto_update: true,
@@ -171,7 +174,8 @@ mod tests {
             terminal_font_size: Some(14),
             terminal_line_height: Some(1.4),
             auto_services: false,
-            disabled_services: BTreeMap::from([("/tmp/x/shop".into(), vec!["vite".into()])]),
+            disabled_services: BTreeMap::from([("/tmp/x/shop".into(), vec!["horizon".into()])]),
+            enabled_services: BTreeMap::from([("/tmp/x/shop".into(), vec!["vite".into()])]),
             auto_config_cache: false,
             sites_enabled: true,
             auto_update: false,

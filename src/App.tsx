@@ -20,7 +20,8 @@ type Page = "machines" | "projects" | "services";
 export default function App() {
   const [status, setStatus] = useState<OrbStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState<Page>("machines");
+  // Opens on Projects; falls back to Machines below when no machine is running.
+  const [page, setPage] = useState<Page>("projects");
   // Settings shows over the current page, which stays mounted so open terminals keep running.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -40,7 +41,7 @@ export default function App() {
 
   useEffect(() => {
     refresh();
-    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false }));
+    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false }));
   }, [refresh]);
 
   // While OrbStack is missing, keep checking so the screen moves on once it's installed.

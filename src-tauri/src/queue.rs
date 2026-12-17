@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LOG_LINES: usize = 1000;
@@ -19,8 +19,6 @@ struct Worker {
     machine: String,
     queue: Option<String>,
     started_at: u64,
-    /// The worker's pid inside the machine, for a graceful SIGTERM.
-    remote_pid: Option<u32>,
     child: Option<Child>,
     running: bool,
     stopping: bool,
@@ -28,8 +26,6 @@ struct Worker {
     log: VecDeque<String>,
     /// Started by auto-start (a site visit), so the idle reaper may stop it.
     auto: bool,
-    /// Stop the whole process tree (npm → sh → node), not only the main pid.
-    tree: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -82,15 +78,67 @@ fn info(path: &str, w: &Worker) -> WorkerInfo {
     }
 }
 
-/// Starts a command through bash, which prints its pid and then becomes the command.
-const WORKER_SCRIPT: &str = r#"cd "$1" || exit 1
-shift
-echo "BAUXITE_PID:$$"
-exec "$@" 2>&1"#;
+/// This run of Bauxite. Every process it starts in a machine carries it (with
+/// its key) in the environment, so the processes can be found again even after
+/// they outlive their parent: npm → sh → node trees, or Bauxite quitting
+/// without a clean exit (an update, a crash, a dev rebuild).
+pub fn session() -> &'static str {
+    static S: OnceLock<String> = OnceLock::new();
+    S.get_or_init(|| {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        format!("{}-{nanos}", std::process::id())
+    })
+}
 
-/// SIGTERM to a process and everything under it, children first.
-const KILL_TREE: &str = r#"t() { for c in $(ps -o pid= --ppid "$1"); do t "$c"; done; kill -TERM "$1" 2>/dev/null; }
-t "$1""#;
+/// Pids in the machine whose environment holds the line `$1` exactly.
+const FIND_TAGGED: &str = r#"tagged() { grep -lzxF -- "$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3; }"#;
+
+/// Runs a command tagged with its key and session. Whatever still runs under
+/// the same key (left by an earlier Bauxite) is stopped first, so a service
+/// never runs twice. Args: dir, key, session, command…
+fn worker_script() -> String {
+    format!(
+        r#"{FIND_TAGGED}
+cd "$1" || exit 1
+key="$2"; session="$3"; shift 3
+old="$(tagged "BAUXITE_KEY=$key")"
+if [ -n "$old" ]; then kill -TERM $old 2>/dev/null; sleep 1; fi
+export BAUXITE_KEY="$key" BAUXITE_SESSION="$session"
+exec "$@" 2>&1"#
+    )
+}
+
+/// SIGTERM to every process tagged with key `$1` (the whole tree, orphans
+/// included), then SIGKILL to the ones still there after 15 seconds.
+fn stop_script() -> String {
+    format!(
+        r#"{FIND_TAGGED}
+pids="$(tagged "BAUXITE_KEY=$1")"
+[ -n "$pids" ] || exit 0
+kill -TERM $pids 2>/dev/null
+setsid -f sh -c 'sleep 15; for p in $2; do grep -qzxF -- "BAUXITE_KEY=$1" /proc/$p/environ 2>/dev/null && kill -KILL $p; done' sh "$1" "$pids" >/dev/null 2>&1 </dev/null"#
+    )
+}
+
+/// Stops what earlier runs of Bauxite started in the machine and left behind
+/// (they're tagged with another session). Prints how many it stopped.
+fn sweep_script() -> String {
+    format!(
+        r#"{FIND_TAGGED}
+n=0
+for p in $(grep -lzx -- 'BAUXITE_SESSION=.*' /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); do
+    grep -qzxF -- "BAUXITE_SESSION=$1" /proc/$p/environ 2>/dev/null && continue
+    kill -TERM $p 2>/dev/null && n=$((n+1))
+done
+echo $n"#
+    )
+}
+
+/// Stops processes earlier Bauxite runs left in `machine`; returns how many.
+pub fn sweep_orphans(machine: &str) -> Result<usize, String> {
+    let out = orb::run_script(machine, &sweep_script(), &[session()])?;
+    Ok(out.trim().lines().last().and_then(|l| l.trim().parse().ok()).unwrap_or(0))
+}
 
 /// How a long-lived command is run.
 pub struct Spawn {
@@ -99,15 +147,13 @@ pub struct Spawn {
     /// Shown back in `WorkerInfo::queue`.
     pub label: Option<String>,
     pub auto: bool,
-    /// Stop every process under it (for npm/Vite), instead of only the main one.
-    pub tree: bool,
 }
 
 impl Spawn {
     pub fn artisan(args: Vec<String>, label: Option<String>) -> Self {
         let mut argv = vec!["php".to_string(), "artisan".to_string()];
         argv.extend(args);
-        Spawn { argv, label, auto: false, tree: false }
+        Spawn { argv, label, auto: false }
     }
 }
 
@@ -173,9 +219,11 @@ impl Queues {
             orb::checked(machine)?.into(),
             "bash".into(),
             "-c".into(),
-            WORKER_SCRIPT.into(),
+            worker_script(),
             "bauxite".into(),
             dir.into(),
+            path.into(),
+            session().into(),
         ];
         args.extend(spec.argv);
         let mut child = Command::new(orb::orb()?)
@@ -192,14 +240,12 @@ impl Queues {
             machine: machine.to_string(),
             queue: spec.label,
             started_at: now(),
-            remote_pid: None,
             child: Some(child),
             running: true,
             stopping: false,
             exit: None,
             log: VecDeque::new(),
             auto: spec.auto,
-            tree: spec.tree,
         };
         let first = info(path, &worker);
         self.workers.lock().unwrap().insert(path.to_string(), worker);
@@ -220,12 +266,6 @@ impl Queues {
         let p = path.to_string();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Some(pid) = line.strip_prefix("BAUXITE_PID:") {
-                    if let Some(w) = me.workers.lock().unwrap().get_mut(&p) {
-                        w.remote_pid = pid.trim().parse().ok();
-                    }
-                    continue;
-                }
                 me.push(&p, orb::clean_line(&line), &*on_line);
             }
             let child = me.workers.lock().unwrap().get_mut(&p).and_then(|w| w.child.take());
@@ -267,21 +307,19 @@ impl Queues {
         on_line(LogLine { path: path.to_string(), line });
     }
 
-    /// Asks the worker to finish its current job and quit (SIGTERM in the
-    /// machine); falls back to killing the local `orb` process.
+    /// Asks the worker and everything it started to quit (SIGTERM in the
+    /// machine, found by its key); falls back to killing the local `orb` process.
     pub fn stop(&self, path: &str) -> Result<WorkerInfo, String> {
-        let (machine, pid, tree) = {
+        let machine = {
             let mut map = self.workers.lock().unwrap();
             let w = map.get_mut(path).ok_or("No worker for this project")?;
             if !w.running {
                 return Ok(info(path, w));
             }
             w.stopping = true;
-            (w.machine.clone(), w.remote_pid, w.tree)
+            w.machine.clone()
         };
-        let script = if tree { KILL_TREE } else { "kill -TERM \"$1\"" };
-        let graceful = pid.is_some_and(|pid| orb::run_script(&machine, script, &[&pid.to_string()]).is_ok());
-        if !graceful {
+        if orb::run_script(&machine, &stop_script(), &[path]).is_err() {
             self.kill(path);
         }
         let map = self.workers.lock().unwrap();
@@ -314,6 +352,53 @@ impl Queues {
             let _ = self.stop(&p);
             self.kill(&p);
         }
+    }
+}
+
+#[cfg(test)]
+mod tag_live {
+    use super::*;
+
+    /// `cargo test tag_live -- --ignored --nocapture` against the ubuntu machine.
+    #[test]
+    #[ignore]
+    fn stop_by_key_and_sweep() {
+        let count = |key: &str| -> usize {
+            let out = orb::run_script("ubuntu", &format!("{FIND_TAGGED}\ntagged \"BAUXITE_KEY=$1\" | wc -l"), &[key]).unwrap();
+            out.trim().parse().unwrap()
+        };
+        let q = Arc::new(Queues::default());
+        // npm-like tree: sh → sh → sleep, with a grandchild that would orphan.
+        let tree = Spawn { argv: vec!["sh".into(), "-c".into(), "sh -c 'sleep 300 & sleep 300' & sleep 300".into()], label: None, auto: true };
+        q.spawn("ubuntu", "/tmp/bx test#vite", "/tmp", tree, |_| {}, |_| {}).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let n = count("/tmp/bx test#vite");
+        println!("running tagged: {n}");
+        assert!(n >= 4);
+        q.stop("/tmp/bx test#vite").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert_eq!(count("/tmp/bx test#vite"), 0, "stop leaves nothing behind");
+
+        // A process from another session is swept; ours is not.
+        orb::run_script("ubuntu", "BAUXITE_KEY=/tmp/old BAUXITE_SESSION=old-run setsid -f sleep 300 >/dev/null 2>&1 </dev/null", &[]).unwrap();
+        let mine = Spawn { argv: vec!["sleep".into(), "300".into()], label: None, auto: false };
+        q.spawn("ubuntu", "/tmp/mine", "/tmp", mine, |_| {}, |_| {}).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert_eq!(count("/tmp/old"), 1);
+        assert_eq!(sweep_orphans("ubuntu").unwrap(), 1);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert_eq!(count("/tmp/old"), 0);
+        assert_eq!(count("/tmp/mine"), 1, "this session's processes stay");
+
+        // Starting the same key again replaces a leftover instead of doubling it.
+        orb::run_script("ubuntu", "BAUXITE_KEY=/tmp/dup BAUXITE_SESSION=old-run setsid -f sleep 300 >/dev/null 2>&1 </dev/null", &[]).unwrap();
+        let dup = Spawn { argv: vec!["sleep".into(), "300".into()], label: None, auto: false };
+        q.spawn("ubuntu", "/tmp/dup", "/tmp", dup, |_| {}, |_| {}).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        assert_eq!(count("/tmp/dup"), 1, "one copy per key");
+        q.stop_all();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert_eq!(count("/tmp/mine") + count("/tmp/dup"), 0);
     }
 }
 
