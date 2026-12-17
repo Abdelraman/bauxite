@@ -766,7 +766,7 @@ fn update_restart_impact(
 pub fn run() {
     let terms = Arc::new(term::Terms::default());
     let queues = Arc::new(queue::Queues::default());
-    let reverbs = Arc::new(queue::Queues::default());
+    let reverbs = Arc::new(queue::Queues::tagged("#reverb"));
     let auto = Arc::new(autostart::Autostart::new(Arc::clone(&queues), Arc::clone(&reverbs)));
     let (t, q, r, x) = (Arc::clone(&terms), Arc::clone(&queues), Arc::clone(&reverbs), Arc::clone(&auto));
     let runner = Arc::clone(&auto);

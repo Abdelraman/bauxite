@@ -44,12 +44,15 @@ export default function Projects({
   machine,
   hidden = false,
   searchRequest = 0,
+  listRequest = 0,
   onShow,
 }: {
   /** Kept mounted behind another page (so open terminals keep running). */
   hidden?: boolean;
   /** Bumped by the app-wide ⌘P shortcut: opens the project search over whatever page is showing. */
   searchRequest?: number;
+  /** Bumped when Projects is picked in the sidebar while showing: back to the list. */
+  listRequest?: number;
   /** Brings the Projects page to the front (after a project is picked from the search elsewhere). */
   onShow?: () => void;
   settings: Settings | null;
@@ -146,6 +149,15 @@ export default function Projects({
   useEffect(() => {
     if (searchRequest) setSearching(true);
   }, [searchRequest]);
+
+  // Projects picked in the sidebar while it shows: close the open project, like Back.
+  useEffect(() => {
+    if (!listRequest) return;
+    setOpenPath((p) => {
+      if (p) setFlash(p);
+      return null;
+    });
+  }, [listRequest]);
 
   useEffect(() => {
     if (!flash) return;

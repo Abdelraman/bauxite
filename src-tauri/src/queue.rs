@@ -52,6 +52,10 @@ pub struct LogLine {
 #[derive(Default)]
 pub struct Queues {
     workers: Mutex<HashMap<String, Worker>>,
+    /// Appended to a worker's key for its tag in the machine, so two pools
+    /// keyed by the same project path (Reverb and Horizon) never share a tag:
+    /// starting or stopping one would kill the other.
+    tag: &'static str,
 }
 
 fn now() -> u64 {
@@ -158,6 +162,15 @@ impl Spawn {
 }
 
 impl Queues {
+    /// A pool whose processes are tagged `<key><tag>` in the machine.
+    pub fn tagged(tag: &'static str) -> Self {
+        Queues { tag, ..Default::default() }
+    }
+
+    fn machine_key(&self, key: &str) -> String {
+        format!("{key}{}", self.tag)
+    }
+
     pub fn list(&self) -> Vec<WorkerInfo> {
         let map = self.workers.lock().unwrap();
         let mut v: Vec<_> = map.iter().map(|(p, w)| info(p, w)).collect();
@@ -222,7 +235,7 @@ impl Queues {
             worker_script(),
             "bauxite".into(),
             dir.into(),
-            path.into(),
+            self.machine_key(path),
             session().into(),
         ];
         args.extend(spec.argv);
@@ -319,7 +332,7 @@ impl Queues {
             w.stopping = true;
             w.machine.clone()
         };
-        if orb::run_script(&machine, &stop_script(), &[path]).is_err() {
+        if orb::run_script(&machine, &stop_script(), &[&self.machine_key(path)]).is_err() {
             self.kill(path);
         }
         let map = self.workers.lock().unwrap();
@@ -399,6 +412,30 @@ mod tag_live {
         q.stop_all();
         std::thread::sleep(std::time::Duration::from_secs(2));
         assert_eq!(count("/tmp/mine") + count("/tmp/dup"), 0);
+    }
+
+    /// Reverb and Horizon are both keyed by the project path, in two pools:
+    /// starting one must not kill the other.
+    #[test]
+    #[ignore]
+    fn pools_with_same_key_coexist() {
+        let alive = |key: &str| -> usize {
+            let out = orb::run_script("ubuntu", &format!("{FIND_TAGGED}\ntagged \"BAUXITE_KEY=$1\" | wc -l"), &[key]).unwrap();
+            out.trim().parse().unwrap()
+        };
+        let horizon = Arc::new(Queues::default());
+        let reverb = Arc::new(Queues::tagged("#reverb"));
+        let sleep = || Spawn { argv: vec!["sleep".into(), "300".into()], label: None, auto: false };
+        horizon.spawn("ubuntu", "/tmp/both", "/tmp", sleep(), |_| {}, |_| {}).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        reverb.spawn("ubuntu", "/tmp/both", "/tmp", sleep(), |_| {}, |_| {}).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert!(horizon.is_running("/tmp/both"), "starting Reverb left Horizon running");
+        assert_eq!(alive("/tmp/both") + alive("/tmp/both#reverb"), 2);
+        reverb.stop("/tmp/both").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(horizon.is_running("/tmp/both"), "stopping Reverb left Horizon running");
+        horizon.stop_all();
     }
 }
 

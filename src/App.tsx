@@ -121,6 +121,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [projectsOpen]);
 
+  // Clicking Projects while it already shows takes an open project back to the list.
+  const [listRequest, setListRequest] = useState(0);
   const go = (p: Page) => {
     setSettingsOpen(false);
     setPage(p);
@@ -147,7 +149,10 @@ export default function App() {
             className={projectsOpen && !settingsOpen && page === "projects" ? "on" : ""}
             disabled={!projectsOpen}
             title={projectsOpen ? "" : "Start a machine to open Projects"}
-            onClick={() => go("projects")}
+            onClick={() => {
+              if (page === "projects" && !settingsOpen) setListRequest((n) => n + 1);
+              go("projects");
+            }}
           >
             <Folder /> Projects
           </button>
@@ -209,6 +214,7 @@ export default function App() {
                   onSettings={setSettings}
                   machine={activeMachine}
                   searchRequest={searchRequest}
+                  listRequest={listRequest}
                   onShow={() => go("projects")}
                 />
               )}
