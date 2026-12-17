@@ -9,13 +9,19 @@ import { Folder } from "./icons";
  *  ⌘Enter shows its folder in Finder. */
 export default function QuickOpen({
   projects,
+  recent,
   kindLabel,
   onPick,
+  onVisit,
   onClose,
 }: {
   projects: Project[];
+  /** Paths opened lately, newest first: listed first, and win ties while searching. */
+  recent: string[];
   kindLabel: (p: Project) => string;
   onPick: (p: Project) => void;
+  /** Its site was opened in the browser (⇧Enter). */
+  onVisit: (p: Project) => void;
   onClose: () => void;
 }) {
   const [q, setQ] = useState("");
@@ -25,9 +31,18 @@ export default function QuickOpen({
 
   useEffect(() => input.current?.focus(), []);
 
-  const results = useMemo(() => {
-    if (!q.trim()) return projects.slice(0, 50).map((p) => ({ p, hits: [] as number[] }));
+  // Recently opened first, then the rest in their usual order.
+  const ordered = useMemo(() => {
+    const rank = new Map(recent.map((path, i) => [path, i]));
     return projects
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => (rank.get(a.p.path) ?? recent.length + a.i) - (rank.get(b.p.path) ?? recent.length + b.i))
+      .map(({ p }) => p);
+  }, [projects, recent]);
+
+  const results = useMemo(() => {
+    if (!q.trim()) return ordered.slice(0, 50).map((p) => ({ p, hits: [] as number[] }));
+    return ordered
       .map((p) => {
         const byName = fuzzy(q, p.name);
         const byHost = p.host ? fuzzy(q, p.host) : null;
@@ -37,7 +52,7 @@ export default function QuickOpen({
       .filter((r): r is { p: Project; hits: number[]; score: number } => !!r)
       .sort((a, b) => b.score - a.score)
       .slice(0, 50);
-  }, [q, projects]);
+  }, [q, ordered]);
 
   useEffect(() => setSel(0), [q]);
   useEffect(() => {
@@ -52,7 +67,10 @@ export default function QuickOpen({
     if (!p) return;
     if (action === "finder") revealItemInDir(p.path);
     // Folders whose name can't be a hostname have no site; open the project instead.
-    else if (action === "browser" && p.host) openUrl(`https://${p.host}`);
+    else if (action === "browser" && p.host) {
+      openUrl(`https://${p.host}`);
+      onVisit(p);
+    }
     else onPick(p);
     onClose();
   };

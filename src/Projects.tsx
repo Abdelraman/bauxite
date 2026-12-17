@@ -12,6 +12,7 @@ import ProjectView from "./ProjectView";
 import TechLogo from "./TechLogo";
 import { Globe, Search } from "./icons";
 import { AUTO_META } from "./autoServices";
+import { recentProjects, touchRecent } from "./recent";
 
 /** Names of what runs for a project: its Rust app server, queue worker or Horizon, Reverb, and the `<path>#<kind>` extras. */
 export function runningNames(worker: Worker | undefined, reverb: Worker | undefined, extras: Worker[], rust?: RustApp): string[] {
@@ -68,6 +69,20 @@ export default function Projects({
   const [flash, setFlash] = useState<string | null>(null);
   // The project open in its own view (by path).
   const [openPath, setOpenPath] = useState<string | null>(null);
+  // Projects opened lately, newest first: shown before the rest in the list and the search.
+  const [recent, setRecent] = useState<string[]>(recentProjects);
+  const openProject = useCallback((path: string) => {
+    setOpenPath(path);
+    setRecent(touchRecent(path));
+  }, []);
+  // Opening a project's site counts too: from Bauxite, or any visit nginx logs in the machine.
+  const visited = useCallback((path: string) => setRecent(touchRecent(path)), []);
+  useEffect(() => {
+    const un = listen<string>("site-visit", ({ payload }) => visited(payload));
+    return () => {
+      un.then((f) => f());
+    };
+  }, [visited]);
   // Queue workers Bauxite runs, by project path.
   const [workers, setWorkers] = useState<Record<string, Worker>>({});
 
@@ -201,11 +216,13 @@ export default function Projects({
       ? createPortal(
           <QuickOpen
             projects={projects}
+            recent={recent}
             kindLabel={(p) => KIND_LABEL[p.kind]}
             onPick={(p) => {
-              setOpenPath(p.path);
+              openProject(p.path);
               onShow?.();
             }}
+            onVisit={(p) => visited(p.path)}
             onClose={() => setSearching(false)}
           />,
           document.body,
@@ -311,7 +328,9 @@ export default function Projects({
               running={(p) => runningNames(workers[p.path], reverbs[p.path], extrasOf(p.path), rustOf(p.path))}
               busy={refreshing}
               flash={flash}
-              onOpen={setOpenPath}
+              recent={recent}
+              onOpen={openProject}
+              onVisit={visited}
             />
           )}
           <p className="hint footnote">Sites open at their <code>.test</code> address once the machine serves them (orb-dev does today).</p>
@@ -321,27 +340,35 @@ export default function Projects({
   );
 }
 
-/** Projects with something running first, under their own heading; the rest below. */
+/** Projects with something running first, under their own heading; the rest below. Each group lists the recently opened ones first. */
 function ProjectGroups({
   projects,
   running,
   busy,
   flash,
+  recent,
   onOpen,
+  onVisit,
 }: {
   projects: Project[];
   running: (p: Project) => string[];
   busy: boolean;
   flash: string | null;
+  recent: string[];
   onOpen: (path: string) => void;
+  /** The project's site was opened in the browser. */
+  onVisit: (path: string) => void;
 }) {
-  const rows = projects.map((p) => ({ p, names: running(p) }));
+  const rank = new Map(recent.map((path, i) => [path, i]));
+  // Stable sort: projects never opened keep their usual order after the recent ones.
+  const byRecent = (a: { p: Project }, b: { p: Project }) => (rank.get(a.p.path) ?? recent.length) - (rank.get(b.p.path) ?? recent.length);
+  const rows = projects.map((p) => ({ p, names: running(p) })).sort(byRecent);
   const active = rows.filter((r) => r.names.length);
   const idle = rows.filter((r) => !r.names.length);
   const cards = (list: typeof rows) => (
     <div className={`cards ${busy ? "busy-dim" : ""}`}>
       {list.map(({ p, names }) => (
-        <ProjectCard key={p.path} p={p} names={names} flash={flash === p.path} onOpen={() => onOpen(p.path)} />
+        <ProjectCard key={p.path} p={p} names={names} flash={flash === p.path} onOpen={() => onOpen(p.path)} onVisit={() => onVisit(p.path)} />
       ))}
     </div>
   );
@@ -364,7 +391,19 @@ function ProjectGroups({
   );
 }
 
-function ProjectCard({ p, names, flash, onOpen }: { p: Project; names: string[]; flash: boolean; onOpen: () => void }) {
+function ProjectCard({
+  p,
+  names,
+  flash,
+  onOpen,
+  onVisit,
+}: {
+  p: Project;
+  names: string[];
+  flash: boolean;
+  onOpen: () => void;
+  onVisit: () => void;
+}) {
   const active = names.length > 0;
   const shown = names.slice(0, 3);
   return (
@@ -405,7 +444,11 @@ function ProjectCard({ p, names, flash, onOpen }: { p: Project; names: string[];
           className="btn ghost icon"
           title={p.host ? `Open https://${p.host}` : "Rename the folder to lowercase to serve it"}
           disabled={!p.host}
-          onClick={() => p.host && openUrl(`https://${p.host}`)}
+          onClick={() => {
+            if (!p.host) return;
+            openUrl(`https://${p.host}`);
+            onVisit();
+          }}
         >
           <Globe />
         </button>

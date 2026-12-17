@@ -281,6 +281,8 @@ pub struct Autostart {
     pub extras: Arc<Queues>,
     /// Last request per project path (Unix seconds).
     last_seen: Mutex<HashMap<String, f64>>,
+    /// The project last told to the UI as visited, and when.
+    last_announced: Mutex<Option<(String, f64)>>,
     machine: Mutex<Option<String>>,
     tailer: Mutex<Option<Child>>,
     status: Mutex<Status>,
@@ -313,6 +315,7 @@ impl Autostart {
             last_seen: Mutex::new(HashMap::new()),
             machine: Mutex::new(None),
             tailer: Mutex::new(None),
+            last_announced: Mutex::new(None),
             status: Mutex::new(Status::default()),
         }
     }
@@ -417,6 +420,7 @@ impl Autostart {
     /// A request reached `path`. When it starts a new visit (first one, or
     /// the first after the idle time), start what the project uses.
     fn on_visit(&self, app: &AppHandle, machine: &str, path: &str, at: f64) {
+        self.announce_visit(app, path, at);
         let prev = self.last_seen.lock().unwrap().insert(path.to_string(), at);
         if prev.is_some_and(|p| at - p < IDLE_SECS) {
             return;
@@ -441,6 +445,20 @@ impl Autostart {
                 eprintln!("auto-start {} in {path}: {e}", d.kind.id());
             }
         }
+    }
+
+    /// Tells the UI a project's site was visited, so it lists it with the
+    /// recently opened ones. A page load is many requests: send one event per
+    /// switch to another project, or per `ANNOUNCE_SECS` on the same one.
+    fn announce_visit(&self, app: &AppHandle, path: &str, at: f64) {
+        const ANNOUNCE_SECS: f64 = 10.0;
+        let mut last = self.last_announced.lock().unwrap();
+        if last.as_ref().is_some_and(|(p, t)| p == path && at - t < ANNOUNCE_SECS) {
+            return;
+        }
+        *last = Some((path.to_string(), at));
+        drop(last);
+        let _ = app.emit("site-visit", path);
     }
 
     /// Stops auto-started services of sites idle for `IDLE_SECS`.
