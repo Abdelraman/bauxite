@@ -1,0 +1,380 @@
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { open } from "@tauri-apps/plugin-dialog";
+import { listen } from "@tauri-apps/api/event";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { terminalLineHeight, terminalSize, uiZoom } from "./zoom";
+import { api, errorText, Project, ProjectKind, Settings, Worker } from "./api";
+import { Folder, Refresh, Reveal } from "./icons";
+import { useRefresh } from "./useRefresh";
+import QuickOpen from "./QuickOpen";
+import ProjectView from "./ProjectView";
+import TechLogo from "./TechLogo";
+import { Globe, Search } from "./icons";
+import { AUTO_META } from "./autoServices";
+
+/** Names of what runs for a project: its queue worker or Horizon, Reverb, and the `<path>#<kind>` extras. */
+export function runningNames(worker: Worker | undefined, reverb: Worker | undefined, extras: Worker[]): string[] {
+  const out: string[] = [];
+  if (worker?.running) out.push(worker.queue === "horizon" ? AUTO_META.horizon.name : AUTO_META.queue.name);
+  if (reverb?.running) out.push(AUTO_META.reverb.name);
+  for (const w of extras) {
+    if (!w.running) continue;
+    const kind = w.path.slice(w.path.lastIndexOf("#") + 1) as keyof typeof AUTO_META;
+    out.push(AUTO_META[kind]?.name ?? kind);
+  }
+  return out;
+}
+
+export const KIND_LABEL: Record<ProjectKind, string> = {
+  "laravel-rust": "Laravel for Rust",
+  rust: "Rust",
+  laravel: "Laravel",
+  php: "PHP",
+  node: "Node",
+  static: "Static",
+  unknown: "Other",
+};
+
+export default function Projects({
+  settings,
+  onSettings,
+  machine,
+  hidden = false,
+  searchRequest = 0,
+  onShow,
+}: {
+  /** Kept mounted behind another page (so open terminals keep running). */
+  hidden?: boolean;
+  /** Bumped by the app-wide ⌘P shortcut: opens the project search over whatever page is showing. */
+  searchRequest?: number;
+  /** Brings the Projects page to the front (after a project is picked from the search elsewhere). */
+  onShow?: () => void;
+  settings: Settings | null;
+  onSettings: (s: Settings) => void;
+  /** The running machine shells and workers run in. */
+  machine: string | null;
+}) {
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const dir = settings?.projectsDir ?? null;
+  const [searching, setSearching] = useState(false);
+  // The project picked in the search: scrolled to and highlighted for a moment.
+  const [flash, setFlash] = useState<string | null>(null);
+  // The project open in its own view (by path).
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  // Queue workers Bauxite runs, by project path.
+  const [workers, setWorkers] = useState<Record<string, Worker>>({});
+
+  useEffect(() => {
+    api
+      .queueWorkers()
+      .then((list) => setWorkers(Object.fromEntries(list.map((w) => [w.path, w]))))
+      .catch(() => {});
+    const un = listen<Worker>("queue-worker", ({ payload }) => setWorkers((w) => ({ ...w, [payload.path]: payload })));
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+  // Reverb servers Bauxite runs, by project path.
+  const [reverbs, setReverbs] = useState<Record<string, Worker>>({});
+  useEffect(() => {
+    api
+      .reverbServers()
+      .then((list) => setReverbs(Object.fromEntries(list.map((w) => [w.path, w]))))
+      .catch(() => {});
+    const un = listen<Worker>("reverb-server", ({ payload }) => setReverbs((r) => ({ ...r, [payload.path]: payload })));
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+  // Scheduler, Pulse and Vite processes, keyed `<path>#<kind>`.
+  const [extras, setExtras] = useState<Record<string, Worker>>({});
+  useEffect(() => {
+    api
+      .autostartWorkers()
+      .then((list) => setExtras(Object.fromEntries(list.map((w) => [w.path, w]))))
+      .catch(() => {});
+    const un = listen<Worker>("autostart-worker", ({ payload }) => setExtras((x) => ({ ...x, [payload.path]: payload })));
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+  const extrasOf = (path: string) => Object.values(extras).filter((w) => w.path.startsWith(`${path}#`));
+  const onReverb = useCallback((path: string, w: Worker | null) => {
+    setReverbs((all) => {
+      const next = { ...all };
+      if (w) next[path] = w;
+      else delete next[path];
+      return next;
+    });
+  }, []);
+  const onWorker = useCallback((path: string, w: Worker | null) => {
+    setWorkers((all) => {
+      const next = { ...all };
+      if (w) next[path] = w;
+      else delete next[path];
+      return next;
+    });
+  }, []);
+
+  // The app-wide ⌘P opens the search, whichever page is showing.
+  useEffect(() => {
+    if (searchRequest) setSearching(true);
+  }, [searchRequest]);
+
+  useEffect(() => {
+    if (!flash) return;
+    document.querySelector(`[data-path="${CSS.escape(flash)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const t = setTimeout(() => setFlash(null), 1600);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  const load = useCallback(async () => {
+    if (!dir) return;
+    setError(null);
+    try {
+      setProjects(await api.projects());
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [dir]);
+
+  useEffect(() => {
+    setProjects(null);
+    load();
+  }, [load]);
+  const [refreshing, refresh] = useRefresh(load);
+
+  const choose = async () => {
+    const picked = await open({ directory: true, defaultPath: dir ?? undefined, title: "Projects folder" });
+    if (typeof picked !== "string") return;
+    try {
+      onSettings(await api.setProjectsDir(picked));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const served = projects?.filter((p) => p.host).length ?? 0;
+  const current = openPath ? projects?.find((p) => p.path === openPath) : undefined;
+
+  // Portaled to the body so it shows over any page, even while this one is hidden.
+  const palette =
+    searching && projects
+      ? createPortal(
+          <QuickOpen
+            projects={projects}
+            kindLabel={(p) => KIND_LABEL[p.kind]}
+            onPick={(p) => {
+              setOpenPath(p.path);
+              onShow?.();
+            }}
+            onClose={() => setSearching(false)}
+          />,
+          document.body,
+        )
+      : null;
+
+  if (current) {
+    return (
+      <>
+        {palette}
+        <ProjectView
+          key={current.path}
+          hidden={hidden}
+          project={current}
+          machine={machine}
+          worker={workers[current.path] ?? null}
+          onWorker={(w) => onWorker(current.path, w)}
+          reverb={reverbs[current.path] ?? null}
+          onReverb={(w) => onReverb(current.path, w)}
+          extras={extrasOf(current.path)}
+          autoServices={settings?.autoServices ?? true}
+          favorites={settings?.favorites ?? []}
+          // The window is zoomed by the interface size; undo that so the terminal shows its own size.
+          terminalFontSize={terminalSize(settings) / uiZoom(settings)}
+          terminalLineHeight={terminalLineHeight(settings)}
+          onFavorites={async (list) => onSettings(await api.setFavorites(list))}
+          onBack={() => {
+            setFlash(current.path);
+            setOpenPath(null);
+          }}
+        />
+      </>
+    );
+  }
+
+  return (
+    <section hidden={hidden}>
+      {palette}
+      <header className="page-head">
+        <div>
+          <h1>Projects</h1>
+          <p className="lead">
+            Every folder in your projects folder becomes a site at its own <code>.test</code> address.
+          </p>
+        </div>
+        <div className="actions">
+          {dir && (
+            <button className="btn search-btn" onClick={() => setSearching(true)} disabled={!projects?.length}>
+              <Search /> Search <kbd>⌘P</kbd>
+            </button>
+          )}
+          {dir && (
+            <button
+              className={`btn icon ${refreshing ? "spinning" : ""}`}
+              title={refreshing ? "Refreshing…" : "Refresh"}
+              aria-busy={refreshing}
+              disabled={refreshing}
+              onClick={refresh}
+            >
+              <Refresh />
+            </button>
+          )}
+          <button className={`btn ${dir ? "" : "primary"}`} onClick={choose}>
+            <Folder /> {dir ? "Change folder" : "Choose folder"}
+          </button>
+        </div>
+      </header>
+
+      {error && <div className="banner error">{error}</div>}
+
+      {!dir ? (
+        <div className="empty">
+          <Folder size={28} />
+          <h2>Choose your projects folder</h2>
+          <p className="muted">Pick the folder that holds your projects, such as ~/www or ~/Code.</p>
+          <button className="btn primary" onClick={choose}>
+            Choose folder
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="folder-bar">
+            <Folder />
+            <code>{dir}</code>
+            {projects && (
+              <span className="muted">
+                {projects.length} folders, {served} with a valid site name
+              </span>
+            )}
+          </div>
+          {!projects ? (
+            <p className="muted">Reading {dir}…</p>
+          ) : projects.length === 0 ? (
+            <div className="empty">
+              <h2>This folder is empty</h2>
+              <p className="muted">Add a project folder to {dir} and refresh.</p>
+            </div>
+          ) : (
+            <ProjectGroups
+              projects={projects}
+              running={(p) => runningNames(workers[p.path], reverbs[p.path], extrasOf(p.path))}
+              busy={refreshing}
+              flash={flash}
+              onOpen={setOpenPath}
+            />
+          )}
+          <p className="hint footnote">Sites open at their <code>.test</code> address once the machine serves them (orb-dev does today).</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Projects with something running first, under their own heading; the rest below. */
+function ProjectGroups({
+  projects,
+  running,
+  busy,
+  flash,
+  onOpen,
+}: {
+  projects: Project[];
+  running: (p: Project) => string[];
+  busy: boolean;
+  flash: string | null;
+  onOpen: (path: string) => void;
+}) {
+  const rows = projects.map((p) => ({ p, names: running(p) }));
+  const active = rows.filter((r) => r.names.length);
+  const idle = rows.filter((r) => !r.names.length);
+  const cards = (list: typeof rows) => (
+    <div className={`cards ${busy ? "busy-dim" : ""}`}>
+      {list.map(({ p, names }) => (
+        <ProjectCard key={p.path} p={p} names={names} flash={flash === p.path} onOpen={() => onOpen(p.path)} />
+      ))}
+    </div>
+  );
+  if (!active.length) return cards(idle);
+  return (
+    <>
+      <h3 className="list-title group-title">
+        <span className="pulse" /> Running <span className="group-count">{active.length}</span>
+      </h3>
+      {cards(active)}
+      {idle.length > 0 && (
+        <>
+          <h3 className="list-title group-title">
+            All projects <span className="group-count">{idle.length}</span>
+          </h3>
+          {cards(idle)}
+        </>
+      )}
+    </>
+  );
+}
+
+function ProjectCard({ p, names, flash, onOpen }: { p: Project; names: string[]; flash: boolean; onOpen: () => void }) {
+  const active = names.length > 0;
+  const shown = names.slice(0, 3);
+  return (
+    <div
+      data-path={p.path}
+      role="button"
+      tabIndex={0}
+      className={`card ${active ? "active" : ""} ${flash ? "flash" : ""}`}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      <span className="card-logo">
+        <TechLogo name={p.name} kind={p.kind} />
+        {active && <span className="status-dot" title={`Active: ${names.join(", ")} running`} />}
+      </span>
+      <div className="card-body">
+        <div className="card-name" title={p.name}>{p.name}</div>
+        <div className="card-meta">
+          <span className={`kind-text t-${p.kind}`}>{KIND_LABEL[p.kind]}</span>
+          {p.host ? <span className="card-host">{p.host}</span> : <span className="card-host bad">no site name</span>}
+        </div>
+        {active && (
+          <div className="card-running" title={`${names.join(", ")} running`}>
+            {shown.map((n) => (
+              <span key={n} className="run-chip">{n}</span>
+            ))}
+            {names.length > shown.length && <span className="run-chip more">+{names.length - shown.length}</span>}
+          </div>
+        )}
+      </div>
+      <div className="card-actions" onClick={(e) => e.stopPropagation()}>
+        <button
+          className="btn ghost icon"
+          title={p.host ? `Open https://${p.host}` : "Rename the folder to lowercase to serve it"}
+          disabled={!p.host}
+          onClick={() => p.host && openUrl(`https://${p.host}`)}
+        >
+          <Globe />
+        </button>
+        <button className="btn ghost icon" title="Show in Finder" onClick={() => revealItemInDir(p.path)}>
+          <Reveal />
+        </button>
+      </div>
+    </div>
+  );
+}

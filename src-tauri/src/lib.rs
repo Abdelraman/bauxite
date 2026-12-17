@@ -1,0 +1,907 @@
+mod autostart;
+pub mod dns;
+mod catalog;
+mod envwatch;
+mod mail;
+mod nginx;
+mod octane;
+mod orb;
+mod projects;
+mod queue;
+mod reverb;
+mod rustapps;
+mod services;
+mod settings;
+mod sites;
+mod term;
+mod updater;
+mod tls;
+
+use catalog::{Entry, Probe};
+use orb::{Machine, OrbStatus};
+use projects::Project;
+use serde::Serialize;
+use settings::Settings;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager};
+
+/// Runs a blocking CLI call off the main thread.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+pub(crate) fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_config_dir().map_err(|e| e.to_string())
+}
+
+// ---- OrbStack ----
+
+#[tauri::command]
+async fn orb_status() -> Result<OrbStatus, String> {
+    blocking(|| Ok(orb::detect())).await
+}
+
+#[tauri::command]
+async fn orb_start() -> Result<(), String> {
+    blocking(orb::start_engine).await
+}
+
+#[tauri::command]
+async fn orb_install_brew() -> Result<String, String> {
+    blocking(orb::install_with_brew).await
+}
+
+#[tauri::command]
+fn orb_download_url() -> &'static str {
+    orb::DOWNLOAD_URL
+}
+
+// ---- Machines ----
+
+#[tauri::command]
+async fn machines_list() -> Result<Vec<Machine>, String> {
+    blocking(orb::list_machines).await
+}
+
+#[tauri::command]
+async fn machine_start(name: String) -> Result<(), String> {
+    blocking(move || orb::start_machine(&name)).await
+}
+
+#[tauri::command]
+async fn machine_stop(name: String) -> Result<(), String> {
+    blocking(move || orb::stop_machine(&name)).await
+}
+
+#[tauri::command]
+async fn machine_distros() -> Result<Vec<orb::Distro>, String> {
+    blocking(orb::distros).await
+}
+
+#[tauri::command]
+async fn machine_create(
+    app: AppHandle,
+    distro: String,
+    version: Option<String>,
+    name: String,
+) -> Result<(), String> {
+    blocking(move || {
+        orb::create_machine(&distro, version.as_deref(), &name, |line| {
+            let _ = app.emit("machine-log", MachineLine { machine: name.clone(), line });
+        })
+    })
+    .await
+}
+
+/// Deletes a machine; forgets it in the settings when Bauxite was managing it.
+#[tauri::command]
+async fn machine_delete(app: AppHandle, name: String) -> Result<Settings, String> {
+    let n = name.clone();
+    blocking(move || orb::delete_machine(&n)).await?;
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    if s.machine.as_deref() == Some(name.as_str()) {
+        s.machine = None;
+        settings::save(&dir, &s)?;
+    }
+    Ok(s)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MachineReport {
+    probe: Probe,
+    entries: Vec<Entry>,
+    /// The projects folder was read for the suggestions.
+    used_projects: bool,
+}
+
+/// What's installed in a machine and what to install, using the projects folder too.
+#[tauri::command]
+async fn machine_probe(app: AppHandle, name: String) -> Result<MachineReport, String> {
+    let dir = settings::load(&config_dir(&app)?).projects_dir;
+    blocking(move || {
+        let probe = catalog::parse_probe(&orb::run_script(&name, catalog::PROBE_SCRIPT, &[])?);
+        let found = dir.as_deref().and_then(|d| projects::scan(Path::new(d)).ok());
+        let needs = found.as_deref().map(projects::needs).unwrap_or_default();
+        Ok(MachineReport {
+            entries: catalog::suggestions(&probe, needs),
+            probe,
+            used_projects: found.is_some(),
+        })
+    })
+    .await
+}
+
+/// A line of progress from a machine action (create).
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MachineLine {
+    machine: String,
+    line: String,
+}
+
+/// The catalog for a machine that doesn't exist yet: nothing installed, with
+/// suggestions from the projects folder. Used by the New machine checklist.
+#[tauri::command]
+async fn catalog_preview(app: AppHandle) -> Result<Vec<Entry>, String> {
+    let dir = settings::load(&config_dir(&app)?).projects_dir;
+    blocking(move || {
+        let found = dir.as_deref().and_then(|d| projects::scan(Path::new(d)).ok());
+        let needs = found.as_deref().map(projects::needs).unwrap_or_default();
+        Ok(catalog::suggestions(&Probe::default(), needs))
+    })
+    .await
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallLine {
+    machine: String,
+    item: String,
+    line: String,
+}
+
+/// Installs one catalog item; output arrives as `install-log` events.
+#[tauri::command]
+async fn machine_install(
+    app: AppHandle,
+    name: String,
+    item: String,
+    version: Option<String>,
+    password: Option<String>,
+) -> Result<(), String> {
+    let entry = catalog::item(&item).ok_or_else(|| format!("unknown item: {item}"))?;
+    let password = match (entry.asks_password, password) {
+        (true, Some(p)) if catalog::valid_password(&p) => Some(p),
+        (true, _) => return Err("Use a password of 1–64 characters without spaces".into()),
+        (false, _) => None,
+    };
+    let version = match (entry.versioned, version) {
+        (true, Some(v)) if catalog::valid_version(&v) => Some(v),
+        (true, _) => return Err(format!("{} needs a valid version", entry.name)),
+        (false, _) => None,
+    };
+    blocking(move || {
+        let mut args = vec![item.as_str(), version.as_deref().unwrap_or("")];
+        if let Some(p) = &password {
+            args.push(p);
+        }
+        orb::stream_script(&name, catalog::INSTALL_SCRIPT, &args, |line| {
+            let _ = app.emit(
+                "install-log",
+                InstallLine { machine: name.clone(), item: item.clone(), line },
+            );
+        })
+    })
+    .await
+}
+
+// ---- .test sites ----
+
+#[tauri::command]
+async fn sites_status(app: AppHandle, sites: tauri::State<'_, Arc<sites::Sites>>) -> Result<sites::Status, String> {
+    let dir = config_dir(&app)?;
+    let sites = Arc::clone(&sites);
+    blocking(move || Ok(sites::status(&sites, &dir))).await
+}
+
+/// Runs the whole setup, sending each step as a `sites-progress` event.
+#[tauri::command]
+async fn sites_setup(app: AppHandle, sites: tauri::State<'_, Arc<sites::Sites>>) -> Result<sites::Status, String> {
+    let dir = config_dir(&app)?;
+    let sites = Arc::clone(&sites);
+    blocking(move || {
+        sites.setup(&dir, |p| {
+            let _ = app.emit("sites-progress", p);
+        })?;
+        Ok(sites::status(&sites, &dir))
+    })
+    .await
+}
+
+/// Shows the CA certificate in Finder (to trust it in Firefox or on a phone).
+#[tauri::command]
+fn sites_ca_path(app: AppHandle) -> Result<String, String> {
+    let p = tls::Paths::new(&config_dir(&app)?).ca_crt();
+    if !p.exists() {
+        return Err("The Bauxite CA isn't created yet".into());
+    }
+    Ok(p.display().to_string())
+}
+
+// ---- Settings & projects ----
+
+#[tauri::command]
+fn settings_get(app: AppHandle) -> Result<Settings, String> {
+    Ok(settings::load(&config_dir(&app)?))
+}
+
+#[tauri::command]
+fn settings_set_projects_dir(app: AppHandle, path: String) -> Result<Settings, String> {
+    if !Path::new(&path).is_dir() {
+        return Err(format!("not a folder: {path}"));
+    }
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.projects_dir = Some(path);
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+#[tauri::command]
+fn settings_set_machine(app: AppHandle, name: String) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.machine = Some(name);
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+#[tauri::command]
+fn settings_set_favorites(app: AppHandle, favorites: Vec<String>) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.favorites = settings::clean_favorites(favorites)?;
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+/// Saves the interface and terminal text sizes and the terminal line height; `None` means the default.
+#[tauri::command]
+fn settings_set_fonts(
+    app: AppHandle,
+    ui: Option<u8>,
+    terminal: Option<u8>,
+    line_height: Option<f32>,
+) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.ui_font_size = settings::check_size(ui, settings::UI_FONT_RANGE, "Interface text size")?;
+    s.terminal_font_size = settings::check_size(terminal, settings::TERMINAL_FONT_RANGE, "Terminal text size")?;
+    s.terminal_line_height = settings::check_line_height(line_height)?;
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+#[tauri::command]
+async fn projects_scan(app: AppHandle) -> Result<Vec<Project>, String> {
+    let dir = settings::load(&config_dir(&app)?)
+        .projects_dir
+        .ok_or("No projects folder chosen yet")?;
+    blocking(move || projects::scan(Path::new(&dir))).await
+}
+
+// ---- Project terminal ----
+
+/// A project folder inside the projects folder (so the UI can't open a shell anywhere).
+fn project_path(app: &AppHandle, path: &str) -> Result<String, String> {
+    let root = settings::load(&config_dir(app)?).projects_dir.ok_or("No projects folder chosen yet")?;
+    let root = Path::new(&root).canonicalize().map_err(|e| e.to_string())?;
+    let p = Path::new(path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
+    if p.parent() != Some(root.as_path()) || !p.is_dir() {
+        return Err(format!("{path} isn't a project in {}", root.display()));
+    }
+    Ok(p.display().to_string())
+}
+
+#[tauri::command]
+fn term_open(
+    app: AppHandle,
+    terms: tauri::State<Arc<term::Terms>>,
+    machine: String,
+    path: String,
+    cols: u16,
+    rows: u16,
+) -> Result<u32, String> {
+    let dir = project_path(&app, &path)?;
+    let (a, b) = (app.clone(), app.clone());
+    terms.open(
+        &machine,
+        &dir,
+        cols,
+        rows,
+        move |out| {
+            let _ = a.emit("term-output", out);
+        },
+        move |id| {
+            let _ = b.emit("term-exit", id);
+        },
+    )
+}
+
+#[tauri::command]
+fn term_write(terms: tauri::State<Arc<term::Terms>>, id: u32, data: String) -> Result<(), String> {
+    terms.write(id, &data)
+}
+
+#[tauri::command]
+fn term_resize(terms: tauri::State<Arc<term::Terms>>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+    terms.resize(id, cols, rows)
+}
+
+#[tauri::command]
+fn term_close(terms: tauri::State<Arc<term::Terms>>, id: u32) {
+    terms.close(id);
+}
+
+// ---- Project queues ----
+
+#[tauri::command]
+fn queue_workers(queues: tauri::State<Arc<queue::Queues>>) -> Vec<queue::WorkerInfo> {
+    queues.list()
+}
+
+#[tauri::command]
+fn queue_log(queues: tauri::State<Arc<queue::Queues>>, path: String) -> Vec<String> {
+    queues.log(&path)
+}
+
+#[tauri::command]
+fn queue_start(
+    app: AppHandle,
+    queues: tauri::State<Arc<queue::Queues>>,
+    machine: String,
+    path: String,
+    queue: Option<String>,
+    tries: Option<u32>,
+) -> Result<queue::WorkerInfo, String> {
+    let dir = project_path(&app, &path)?;
+    let (a, b) = (app.clone(), app.clone());
+    // Keyed by the path the UI knows the project by.
+    queues.start(
+        &machine,
+        &path,
+        &orb::machine_path(&dir),
+        queue.filter(|q| !q.trim().is_empty()),
+        tries,
+        move |l| {
+            let _ = a.emit("queue-log", l);
+        },
+        move |w| {
+            let _ = b.emit("queue-worker", w);
+        },
+    )
+}
+
+#[tauri::command]
+async fn queue_stop(queues: tauri::State<'_, Arc<queue::Queues>>, path: String) -> Result<queue::WorkerInfo, String> {
+    let q = Arc::clone(&queues);
+    blocking(move || q.stop(&path)).await
+}
+
+#[tauri::command]
+fn queue_forget(queues: tauri::State<Arc<queue::Queues>>, path: String) {
+    queues.forget(&path);
+}
+
+#[tauri::command]
+async fn queue_state(app: AppHandle, machine: String, path: String) -> Result<queue::QueueState, String> {
+    let dir = project_path(&app, &path)?;
+    blocking(move || queue::state(&machine, &orb::machine_path(&dir))).await
+}
+
+#[tauri::command]
+async fn queue_action(
+    app: AppHandle,
+    machine: String,
+    path: String,
+    action: String,
+    id: Option<String>,
+) -> Result<String, String> {
+    let dir = project_path(&app, &path)?;
+    blocking(move || queue::action(&machine, &orb::machine_path(&dir), &action, id.as_deref())).await
+}
+
+// ---- Project Reverb ----
+
+/// The Reverb servers Bauxite runs, one per project (a second `Queues` runner).
+struct ReverbServers(Arc<queue::Queues>);
+
+#[tauri::command]
+fn reverb_servers(servers: tauri::State<ReverbServers>) -> Vec<queue::WorkerInfo> {
+    servers.0.list()
+}
+
+#[tauri::command]
+fn reverb_log(servers: tauri::State<ReverbServers>, path: String) -> Vec<String> {
+    servers.0.log(&path)
+}
+
+#[tauri::command]
+fn reverb_start(
+    app: AppHandle,
+    servers: tauri::State<ReverbServers>,
+    machine: String,
+    path: String,
+) -> Result<queue::WorkerInfo, String> {
+    let dir = project_path(&app, &path)?;
+    if !projects::has_reverb(Path::new(&dir)) {
+        return Err("This project doesn't require laravel/reverb".into());
+    }
+    let (a, b) = (app.clone(), app.clone());
+    servers.0.spawn(
+        &machine,
+        &path,
+        &orb::machine_path(&dir),
+        queue::Spawn::artisan(reverb::start_args(), None),
+        move |l| {
+            let _ = a.emit("reverb-log", l);
+        },
+        move |w| {
+            let _ = b.emit("reverb-server", w);
+        },
+    )
+}
+
+#[tauri::command]
+async fn reverb_stop(servers: tauri::State<'_, ReverbServers>, path: String) -> Result<queue::WorkerInfo, String> {
+    let r = Arc::clone(&servers.0);
+    blocking(move || r.stop(&path)).await
+}
+
+#[tauri::command]
+fn reverb_forget(servers: tauri::State<ReverbServers>, path: String) {
+    servers.0.forget(&path);
+}
+
+#[tauri::command]
+fn reverb_config(app: AppHandle, path: String) -> Result<reverb::ReverbConfig, String> {
+    Ok(reverb::config(Path::new(&project_path(&app, &path)?)))
+}
+
+// ---- Services ----
+
+#[tauri::command]
+async fn services_list(machine: String) -> Result<Vec<services::Service>, String> {
+    blocking(move || services::list(&machine)).await
+}
+
+#[tauri::command]
+async fn service_action(machine: String, unit: String, action: String) -> Result<(), String> {
+    blocking(move || services::action(&machine, &unit, &action)).await
+}
+
+#[tauri::command]
+async fn service_logs(machine: String, unit: String) -> Result<Vec<String>, String> {
+    blocking(move || services::logs(&machine, &unit)).await
+}
+
+/// Uninstalls a service; progress arrives as `install-log` events with the service id as item.
+#[tauri::command]
+async fn service_remove(app: AppHandle, machine: String, id: String, delete_data: bool) -> Result<(), String> {
+    blocking(move || {
+        services::remove(&machine, &id, delete_data, |line| {
+            let _ = app.emit("install-log", InstallLine { machine: machine.clone(), item: id.clone(), line });
+        })
+    })
+    .await
+}
+
+// ---- Mail (Mailpit) ----
+
+#[tauri::command]
+async fn mail_list(machine: String, tag: Option<String>) -> Result<serde_json::Value, String> {
+    blocking(move || mail::list(&machine, tag.as_deref())).await
+}
+
+#[tauri::command]
+async fn mail_message(machine: String, id: String) -> Result<serde_json::Value, String> {
+    blocking(move || mail::message(&machine, &id)).await
+}
+
+#[tauri::command]
+async fn mail_headers(machine: String, id: String) -> Result<serde_json::Value, String> {
+    blocking(move || mail::headers(&machine, &id)).await
+}
+
+#[tauri::command]
+async fn mail_delete(machine: String, ids: Vec<String>, tag: Option<String>) -> Result<(), String> {
+    blocking(move || mail::delete(&machine, &ids, tag.as_deref())).await
+}
+
+#[tauri::command]
+fn mail_env(app: AppHandle, path: String) -> Result<mail::MailEnv, String> {
+    Ok(mail::env(Path::new(&project_path(&app, &path)?)))
+}
+
+#[tauri::command]
+fn mail_use_mailpit(app: AppHandle, path: String) -> Result<mail::MailEnv, String> {
+    mail::use_mailpit(Path::new(&project_path(&app, &path)?))
+}
+
+// ---- Auto-start (services started on a site's first visit) ----
+
+#[tauri::command]
+fn autostart_set_machine(app: AppHandle, auto: tauri::State<Arc<autostart::Autostart>>, machine: Option<String>) -> Result<(), String> {
+    if let Some(m) = &machine {
+        orb::checked(m)?;
+    }
+    auto.set_machine(&app, machine);
+    Ok(())
+}
+
+/// Scheduler, Pulse and Vite processes (keyed `<path>#<kind>`); Horizon and
+/// queue workers are in `queue_workers`, Reverb in `reverb_servers`.
+#[tauri::command]
+fn autostart_workers(auto: tauri::State<Arc<autostart::Autostart>>) -> Vec<queue::WorkerInfo> {
+    auto.extras.list()
+}
+
+#[tauri::command]
+fn vite_info(app: AppHandle, path: String) -> Result<autostart::ViteInfo, String> {
+    Ok(autostart::vite_info(Path::new(&project_path(&app, &path)?)))
+}
+
+#[tauri::command]
+fn octane_info(app: AppHandle, path: String) -> Result<octane::OctaneInfo, String> {
+    Ok(octane::info(Path::new(&project_path(&app, &path)?)))
+}
+
+#[tauri::command]
+fn autostart_status(auto: tauri::State<Arc<autostart::Autostart>>) -> autostart::Status {
+    auto.status()
+}
+
+#[tauri::command]
+async fn autostart_services(
+    app: AppHandle,
+    auto: tauri::State<'_, Arc<autostart::Autostart>>,
+    path: String,
+) -> Result<Vec<autostart::ServiceState>, String> {
+    let dir = project_path(&app, &path)?;
+    let a = Arc::clone(&auto);
+    // Keyed by the path the UI knows the project by.
+    blocking(move || {
+        let mut v = a.states(&app, &dir);
+        if dir != path {
+            for s in &mut v {
+                s.key = a.key(&path, s.kind);
+                s.worker = a.worker(&path, s.kind);
+            }
+        }
+        Ok(v)
+    })
+    .await
+}
+
+#[tauri::command]
+fn autostart_log(auto: tauri::State<Arc<autostart::Autostart>>, path: String, kind: String) -> Result<Vec<String>, String> {
+    Ok(auto.log(&path, autostart::Kind::parse(&kind)?))
+}
+
+#[tauri::command]
+fn autostart_start(
+    app: AppHandle,
+    auto: tauri::State<Arc<autostart::Autostart>>,
+    machine: String,
+    path: String,
+    kind: String,
+) -> Result<queue::WorkerInfo, String> {
+    let kind = autostart::Kind::parse(&kind)?;
+    project_path(&app, &path)?;
+    auto.start(&app, &machine, &path, kind, false)
+}
+
+#[tauri::command]
+async fn autostart_stop(
+    auto: tauri::State<'_, Arc<autostart::Autostart>>,
+    path: String,
+    kind: String,
+) -> Result<queue::WorkerInfo, String> {
+    let kind = autostart::Kind::parse(&kind)?;
+    let a = Arc::clone(&auto);
+    blocking(move || a.stop(&path, kind)).await
+}
+
+#[tauri::command]
+fn autostart_forget(auto: tauri::State<Arc<autostart::Autostart>>, path: String, kind: String) -> Result<(), String> {
+    auto.forget(&path, autostart::Kind::parse(&kind)?);
+    Ok(())
+}
+
+#[tauri::command]
+fn settings_set_auto_services(app: AppHandle, on: bool) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.auto_services = on;
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+#[tauri::command]
+fn settings_set_auto_config_cache(app: AppHandle, on: bool) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.auto_config_cache = on;
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+/// Turns auto-start off (`off`) or back on for one service of one project.
+#[tauri::command]
+fn settings_set_service_disabled(app: AppHandle, path: String, kind: String, off: bool) -> Result<Settings, String> {
+    let kind = autostart::Kind::parse(&kind)?.id().to_string();
+    project_path(&app, &path)?;
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    let list = s.disabled_services.entry(path.clone()).or_default();
+    list.retain(|k| *k != kind);
+    if off {
+        list.push(kind);
+        list.sort();
+    }
+    if list.is_empty() {
+        s.disabled_services.remove(&path);
+    }
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+#[tauri::command]
+fn settings_set_auto_update(app: AppHandle, on: bool) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.auto_update = on;
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+// ---- Bauxite updates ----
+
+#[tauri::command]
+fn update_status(up: tauri::State<Arc<updater::AppUpdater>>) -> updater::Status {
+    up.status()
+}
+
+#[tauri::command]
+async fn update_check(app: AppHandle, up: tauri::State<'_, Arc<updater::AppUpdater>>) -> Result<updater::Status, String> {
+    Ok(up.check(&app, true).await)
+}
+
+#[tauri::command]
+async fn update_install(app: AppHandle, up: tauri::State<'_, Arc<updater::AppUpdater>>) -> Result<(), String> {
+    up.install(&app).await
+}
+
+#[tauri::command]
+fn update_releases_url() -> &'static str {
+    updater::RELEASES_URL
+}
+
+/// Open terminals and running background services, which a restart would stop.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RestartImpact {
+    terminals: usize,
+    services: usize,
+}
+
+#[tauri::command]
+fn update_restart_impact(
+    terms: tauri::State<Arc<term::Terms>>,
+    queues: tauri::State<Arc<queue::Queues>>,
+    reverbs: tauri::State<ReverbServers>,
+    auto: tauri::State<Arc<autostart::Autostart>>,
+) -> RestartImpact {
+    let running = |ws: Vec<queue::WorkerInfo>| ws.into_iter().filter(|w| w.running).count();
+    RestartImpact {
+        terminals: terms.count(),
+        services: running(queues.list()) + running(reverbs.0.list()) + running(auto.extras.list()),
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let terms = Arc::new(term::Terms::default());
+    let queues = Arc::new(queue::Queues::default());
+    let reverbs = Arc::new(queue::Queues::default());
+    let auto = Arc::new(autostart::Autostart::new(Arc::clone(&queues), Arc::clone(&reverbs)));
+    let (t, q, r, x) = (Arc::clone(&terms), Arc::clone(&queues), Arc::clone(&reverbs), Arc::clone(&auto));
+    let runner = Arc::clone(&auto);
+    let env_watch = Arc::new(envwatch::EnvWatch::default());
+    let sites = Arc::new(sites::Sites::default());
+    let sites_runner = Arc::clone(&sites);
+    tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(move |app| {
+            runner.run(app.handle().clone());
+            env_watch.run(app.handle().clone());
+            if let Ok(dir) = config_dir(app.handle()) {
+                sites_runner.run(app.handle().clone(), dir);
+            }
+            let up = Arc::new(updater::AppUpdater::new(app.package_info().version.to_string()));
+            app.manage(Arc::clone(&up));
+            up.run(app.handle().clone());
+            Ok(())
+        })
+        .manage(auto)
+        .manage(sites)
+        .manage(terms)
+        .manage(queues)
+        .manage(ReverbServers(reverbs))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .invoke_handler(tauri::generate_handler![
+            orb_status,
+            orb_start,
+            orb_install_brew,
+            orb_download_url,
+            machines_list,
+            machine_start,
+            machine_stop,
+            machine_distros,
+            machine_create,
+            machine_delete,
+            machine_probe,
+            catalog_preview,
+            machine_install,
+            settings_get,
+            settings_set_projects_dir,
+            settings_set_machine,
+            settings_set_favorites,
+            settings_set_fonts,
+            projects_scan,
+            term_open,
+            term_write,
+            term_resize,
+            term_close,
+            queue_workers,
+            queue_log,
+            queue_start,
+            queue_stop,
+            queue_forget,
+            queue_state,
+            queue_action,
+            reverb_servers,
+            reverb_log,
+            reverb_start,
+            reverb_stop,
+            reverb_forget,
+            reverb_config,
+            autostart_set_machine,
+            autostart_status,
+            autostart_workers,
+            vite_info,
+            octane_info,
+            autostart_services,
+            autostart_log,
+            autostart_start,
+            autostart_stop,
+            autostart_forget,
+            settings_set_auto_services,
+            settings_set_service_disabled,
+            settings_set_auto_config_cache,
+            settings_set_auto_update,
+            update_status,
+            update_check,
+            update_install,
+            update_releases_url,
+            update_restart_impact,
+            services_list,
+            service_action,
+            service_logs,
+            service_remove,
+            mail_list,
+            mail_message,
+            mail_headers,
+            mail_delete,
+            mail_env,
+            mail_use_mailpit,
+            sites_status,
+            sites_setup,
+            sites_ca_path,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(move |_, event| {
+            // Don't leave shells, queue workers, Reverb servers or auto-started services running in the machine after quitting.
+            if let tauri::RunEvent::Exit = event {
+                t.close_all();
+                q.stop_all();
+                r.stop_all();
+                x.stop_all();
+            }
+        });
+}
+
+/// Against the real machine and ~/www: `cargo test -- --ignored --nocapture`.
+#[cfg(test)]
+mod live {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn probe_suggest_and_stream() {
+        let probe = catalog::parse_probe(&orb::run_script("ubuntu", catalog::PROBE_SCRIPT, &[]).unwrap());
+        let www = format!("{}/www", std::env::var("HOME").unwrap());
+        let found = projects::scan(Path::new(&www)).unwrap();
+        let needs = projects::needs(&found);
+        println!("{} projects, needs {needs:?}", found.len());
+        for p in found.iter().filter(|p| p.kind != projects::Kind::Unknown).take(8) {
+            println!("  {:<20} {:?} {:?}", p.name, p.kind, p.host);
+        }
+        for e in catalog::suggestions(&probe, needs) {
+            println!("  {:<10} {:?} {:?} {:?} {:?}", e.item.id, e.status, e.version, e.reason, e.versions);
+        }
+        let mut lines = vec![];
+        orb::stream_script("ubuntu", "echo out; echo err >&2; echo \"arg=$1\"", &["x"], |l| lines.push(l)).unwrap();
+        assert_eq!(lines, ["out", "err", "arg=x"]);
+        assert!(orb::stream_script("ubuntu", "exit 3", &[], |_| {}).is_err());
+    }
+}
+
+#[cfg(test)]
+mod live_project {
+    use super::*;
+    use std::time::Duration;
+
+    /// `cargo test live_project -- --ignored --nocapture`, on ubuntu + ~/www/dine.
+    #[test]
+    #[ignore]
+    fn terminal_and_queue() {
+        let dir = format!("{}/www/dine", std::env::var("HOME").unwrap());
+        // terminal
+        let terms = Arc::new(term::Terms::default());
+        let out = Arc::new(Mutex::new(String::new()));
+        let o = Arc::clone(&out);
+        let id = terms.open("ubuntu", &dir, 100, 30, move |d| o.lock().unwrap().push_str(&d.data), |_| {}).unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        // Answer the shell's terminal queries the way xterm.js does.
+        terms.write(id, "\x1b]11;rgb:1b1b/1b1b/1818\x1b\\\x1b[1;1R").unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        terms.write(id, "echo HELLO-$((40+2)); pwd; echo HOST=$(hostname) OS=$(uname -s)\r").unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        let got = out.lock().unwrap().clone();
+        println!("--- terminal ---\n{got}");
+        assert!(got.contains("HELLO-42"));
+        assert!(got.contains("/mnt/mac/Users/"));
+        assert!(got.contains("HOST=ubuntu OS=Linux"));
+        terms.close(id);
+
+        // queue state
+        let s = queue::state("ubuntu", &orb::machine_path(&dir));
+        println!("--- state --- {s:?}");
+
+        // worker
+        let qs = Arc::new(queue::Queues::default());
+        qs.start("ubuntu", &dir, &orb::machine_path(&dir), Some("bauxite-live-test".into()), None, |l| println!("log: {}", l.line), |w| println!("change: {:?} {:?}", w.running, w.exit)).unwrap();
+        std::thread::sleep(Duration::from_secs(5));
+        let w = qs.stop(&dir).unwrap();
+        println!("stop -> running={} stopping={}", w.running, w.stopping);
+        std::thread::sleep(Duration::from_secs(4));
+        let l = qs.list();
+        println!("after: running={} exit={:?}", l[0].running, l[0].exit);
+        assert!(!l[0].running);
+        let left = orb::run_script("ubuntu", "pgrep -af 'queue:work' || true", &[]).unwrap();
+        println!("left in machine: {left:?}");
+        assert!(!left.contains("artisan queue:work"));
+    }
+    use std::sync::Mutex;
+}

@@ -1,0 +1,131 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { Project } from "./api";
+import { fuzzy, marks } from "./fuzzy";
+import { Folder } from "./icons";
+
+/** ⌘P palette: fuzzy-search the projects by name and host.
+ *  Enter (or a click) opens the project, ⇧Enter opens its site in the browser,
+ *  ⌘Enter shows its folder in Finder. */
+export default function QuickOpen({
+  projects,
+  kindLabel,
+  onPick,
+  onClose,
+}: {
+  projects: Project[];
+  kindLabel: (p: Project) => string;
+  onPick: (p: Project) => void;
+  onClose: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  useEffect(() => input.current?.focus(), []);
+
+  const results = useMemo(() => {
+    if (!q.trim()) return projects.slice(0, 50).map((p) => ({ p, hits: [] as number[] }));
+    return projects
+      .map((p) => {
+        const byName = fuzzy(q, p.name);
+        const byHost = p.host ? fuzzy(q, p.host) : null;
+        const best = byName && (!byHost || byName.score >= byHost.score - 1) ? { ...byName, onName: true } : byHost ? { ...byHost, onName: false } : null;
+        return best ? { p, hits: best.onName ? best.hits : [], score: best.score } : null;
+      })
+      .filter((r): r is { p: Project; hits: number[]; score: number } => !!r)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 50);
+  }, [q, projects]);
+
+  useEffect(() => setSel(0), [q]);
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
+
+  type Action = "open" | "browser" | "finder";
+  const actionFor = (e: { metaKey: boolean; shiftKey: boolean }): Action =>
+    e.metaKey ? "finder" : e.shiftKey ? "browser" : "open";
+
+  const choose = (p: Project | undefined, action: Action) => {
+    if (!p) return;
+    if (action === "finder") revealItemInDir(p.path);
+    // Folders whose name can't be a hostname have no site; open the project instead.
+    else if (action === "browser" && p.host) openUrl(`https://${p.host}`);
+    else onPick(p);
+    onClose();
+  };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
+      e.preventDefault();
+      setSel((s) => Math.min(s + 1, results.length - 1));
+    } else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) {
+      e.preventDefault();
+      setSel((s) => Math.max(s - 1, 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      choose(results[sel]?.p, actionFor(e));
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      onClose();
+    }
+  };
+
+  return (
+    <div className="overlay palette-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Search projects">
+        <input
+          ref={input}
+          className="palette-input"
+          placeholder="Search projects…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={onKey}
+          spellCheck={false}
+          autoComplete="off"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="palette-list"
+          aria-activedescendant={results[sel] ? `pal-${sel}` : undefined}
+        />
+        <div className="palette-list" id="palette-list" role="listbox" ref={list}>
+          {results.length === 0 ? (
+            <p className="palette-empty">No project matches “{q}”.</p>
+          ) : (
+            results.map(({ p, hits }, i) => (
+              <div
+                key={p.path}
+                id={`pal-${i}`}
+                data-i={i}
+                role="option"
+                aria-selected={i === sel}
+                className={`palette-item ${i === sel ? "sel" : ""}`}
+                onMouseMove={() => setSel(i)}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(p, actionFor(e));
+                }}
+              >
+                <Folder />
+                <span className="palette-name">
+                  {marks(p.name, hits).map((m, j) => (m.hit ? <mark key={j}>{m.s}</mark> : <span key={j}>{m.s}</span>))}
+                </span>
+                <span className={`kind k-${p.kind}`}>{kindLabel(p)}</span>
+                <span className="palette-host">{p.host ?? ""}</span>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="palette-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+          <span><kbd>↵</kbd> open project</span>
+          <span><kbd>⇧</kbd><kbd>↵</kbd> open in browser</span>
+          <span><kbd>⌘</kbd><kbd>↵</kbd> show in Finder</span>
+          <span><kbd>esc</kbd> close</span>
+        </div>
+      </div>
+    </div>
+  );
+}
