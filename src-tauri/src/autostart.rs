@@ -379,7 +379,10 @@ impl Autostart {
                     .filter(|w| w.running && w.path.ends_with("#octane") && w.path != key)
                     .filter_map(|w| w.queue?.parse().ok())
                     .collect();
-                octane::pick_port(Path::new(path), &taken)
+                // A restart frees its own port first, so only look when it isn't running.
+                let restart = self.worker(path, kind).is_some_and(|w| w.running);
+                let bound = if restart { Vec::new() } else { octane::bound_ports(machine) };
+                octane::pick_port(Path::new(path), &taken, &bound)?
             }
             _ => 0,
         };

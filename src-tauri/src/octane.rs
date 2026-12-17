@@ -7,6 +7,7 @@
 //! app needs its own port: `OCTANE_PORT` when `.env` sets it, otherwise the
 //! first one from 8000 that no other Octane started by Bauxite holds.
 
+use crate::orb;
 use crate::projects;
 use crate::reverb;
 use serde::Serialize;
@@ -106,16 +107,48 @@ const FIRST_PORT: u16 = 8000;
 /// Reverb's default port, left alone.
 const REVERB_PORT: u16 = 8080;
 
-/// The port to start on: `OCTANE_PORT`, or the first free one from 8000
-/// that isn't in `taken` (ports of the other running Octane servers).
-pub fn pick_port(dir: &Path, taken: &[u16]) -> u16 {
+/// FrankenPHP's admin port for `port`, as Octane picks it: 2019 + port − 8000.
+pub fn admin_port(port: u16) -> Option<u16> {
+    u16::try_from(2019 + i32::from(port) - i32::from(FIRST_PORT)).ok()
+}
+
+/// Ports something listens on in the machine (Octane servers Bauxite didn't
+/// start too). Empty when `ss` can't tell.
+pub fn bound_ports(machine: &str) -> Vec<u16> {
+    orb::run_script(machine, "ss -Hltn 2>/dev/null | awk '{print $4}'", &[])
+        .map(|out| parse_bound(&out))
+        .unwrap_or_default()
+}
+
+fn parse_bound(out: &str) -> Vec<u16> {
+    out.lines().filter_map(|l| l.trim().rsplit(':').next()?.parse().ok()).collect()
+}
+
+/// The port to start on: `OCTANE_PORT`, or the first one from 8000 that isn't
+/// in `taken` (ports of the other running Octane servers) or `bound` (in use
+/// in the machine). FrankenPHP needs its admin port free too: Octane asks it
+/// whether the server already runs, so a stranger on it reads as "already
+/// running". Errs when `OCTANE_PORT` (or its admin port) is in use.
+pub fn pick_port(dir: &Path, taken: &[u16], bound: &[u16]) -> Result<u16, String> {
     let i = info(dir);
+    let franken = i.server == "frankenphp";
+    let admin_busy = |p: u16| franken && admin_port(p).is_some_and(|a| bound.contains(&a));
     if i.fixed_port {
-        return i.port;
+        if bound.contains(&i.port) {
+            return Err(format!("Port {} (OCTANE_PORT in .env) is already in use in the machine", i.port));
+        }
+        if admin_busy(i.port) {
+            let a = admin_port(i.port).unwrap_or_default();
+            return Err(format!(
+                "FrankenPHP's admin port {a} (for OCTANE_PORT {}) is already in use in the machine, so Octane would think the server already runs",
+                i.port
+            ));
+        }
+        return Ok(i.port);
     }
-    (FIRST_PORT..FIRST_PORT + 200)
-        .find(|p| *p != REVERB_PORT && !taken.contains(p))
-        .unwrap_or(FIRST_PORT)
+    Ok((FIRST_PORT..FIRST_PORT + 200)
+        .find(|p| *p != REVERB_PORT && !taken.contains(p) && !bound.contains(p) && !admin_busy(*p))
+        .unwrap_or(FIRST_PORT))
 }
 
 /// What auto-start lists for the project.
@@ -182,7 +215,9 @@ mod tests {
         assert_eq!(i.version.as_deref(), Some("2.13.1"));
         assert!(i.has_binary && i.linux_binary && i.can_watch);
         assert!(i.fixed_port);
-        assert_eq!(pick_port(&d, &[8010]), 8010, "OCTANE_PORT always wins");
+        assert_eq!(pick_port(&d, &[8010], &[]), Ok(8010), "OCTANE_PORT wins over Bauxite's own servers");
+        assert!(pick_port(&d, &[], &[8010]).unwrap_err().contains("8010"));
+        assert!(pick_port(&d, &[], &[2029]).unwrap_err().contains("admin port 2029"));
         assert_eq!(reason(&d), "laravel/octane with OCTANE_SERVER=frankenphp");
         assert_eq!(
             start_args(&d, 8010),
@@ -207,9 +242,24 @@ mod tests {
         assert_eq!(i.binary, None);
         assert!(!i.can_watch);
         assert_eq!(start_args(&d, 8001), ["octane:start", "--server=swoole", "--host=0.0.0.0", "--port=8001", "--no-interaction"]);
-        assert_eq!(pick_port(&d, &[]), 8000);
-        assert_eq!(pick_port(&d, &[8000, 8001]), 8002);
+        assert_eq!(pick_port(&d, &[], &[]), Ok(8000));
+        assert_eq!(pick_port(&d, &[8000, 8001], &[]), Ok(8002));
+        assert_eq!(pick_port(&d, &[], &[8000, 2019]), Ok(8001));
+        assert_eq!(pick_port(&d, &[], &[2019]), Ok(8000), "only FrankenPHP has an admin port");
         assert_eq!(reason(&d), "laravel/octane in composer.json");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn frankenphp_skips_busy_admin_ports() {
+        let d = project("admin", &[(".env", b"OCTANE_SERVER=frankenphp\n")]);
+        // Another FrankenPHP (not Bauxite's) holds 8000 and its admin port 2019.
+        assert_eq!(pick_port(&d, &[], &[8000, 2019]), Ok(8001));
+        // A stranger only on 2019 would make Octane on 8000 say "already running".
+        assert_eq!(pick_port(&d, &[], &[2019, 2020]), Ok(8002));
+        assert_eq!(admin_port(8000), Some(2019));
+        assert_eq!(admin_port(7000), Some(1019));
+        assert_eq!(parse_bound("127.0.0.1:2019\n*:8000\n[::]:22\n\n"), [2019, 8000, 22]);
         fs::remove_dir_all(&d).unwrap();
     }
 
