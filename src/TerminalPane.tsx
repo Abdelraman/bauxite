@@ -39,6 +39,7 @@ export default function TerminalPane({
   project,
   active,
   favorites,
+  favoritesScope,
   onFavorites,
   fontSize,
   lineHeight,
@@ -49,6 +50,8 @@ export default function TerminalPane({
   project: Project;
   active: boolean;
   favorites: string[];
+  /** Who shares the favorites: "Laravel" → every Laravel project. */
+  favoritesScope: string;
   onFavorites: (list: string[]) => Promise<void>;
 }) {
   const path = project.path;
@@ -204,6 +207,7 @@ export default function TerminalPane({
       <CommandBar
         groups={presetsFor(project)}
         favorites={favorites}
+        favoritesScope={favoritesScope}
         onFavorites={onFavorites}
         run={runCommand}
         disabled={state !== "open"}

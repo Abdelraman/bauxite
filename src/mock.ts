@@ -107,7 +107,7 @@ const mails: any[] = [
 ];
 let mailEnv = { hasEnv: true, mailer: "log", host: "127.0.0.1", port: "2525", username: null as string | null, from: "hello@example.com", tag: "dine", ready: false };
 
-let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: ["php artisan migrate:fresh --seed", "npm run dev"] as string[], uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites") };
+let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: { laravel: ["php artisan migrate:fresh --seed", "npm run dev"], "laravel-rust": ["cargo run"] } as Record<string, string[]>, uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites") };
 
 // Auto-start: dine was opened a few minutes ago, so its services run.
 const AUTO: [string, string, string][] = [
@@ -229,7 +229,7 @@ export function installMocks() {
           return sitesStatus();
         }
         case "settings_get": return settings;
-        case "settings_set_favorites": return (settings = { ...settings, favorites: args.favorites });
+        case "settings_set_favorites": return (settings = { ...settings, favorites: { ...settings.favorites, [args.kind]: args.favorites } });
         case "plugin:webview|set_webview_zoom":
           document.documentElement.style.setProperty("zoom", String(args.value));
           return null;
@@ -273,6 +273,7 @@ export function installMocks() {
           return null;
         }
         case "reverb_servers": return Object.values(reverbs);
+        case "rust_apps": return [{ site: "vuex5_rust", port: 8101, status: "running", idle: 40, url: "https://vuex5-rust.test" }];
         case "reverb_log": return reverbLogs[args.path] ?? [];
         case "reverb_config": return { hasEnv: true, broadcastConnection: "reverb", appId: "244032", appKey: "nm7ywm5xtbj16v2xoncl", hasSecret: true, host: "dine.test", port: "6001", scheme: "https", serverHost: "0.0.0.0", serverPort: 6001, tls: true };
         case "reverb_start": {

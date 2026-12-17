@@ -12,8 +12,10 @@ pub struct Settings {
     pub projects_dir: Option<String>,
     /// The OrbStack machine Bauxite manages.
     pub machine: Option<String>,
-    /// Terminal commands pinned above every project's terminal.
-    pub favorites: Vec<String>,
+    /// Terminal commands pinned above the terminal, by project kind (`laravel`, `laravel-rust`…):
+    /// every project of a kind shares one list.
+    #[serde(deserialize_with = "favorites_by_kind")]
+    pub favorites: BTreeMap<String, Vec<String>>,
     /// Interface text size in px; `None` is the default (14).
     pub ui_font_size: Option<u8>,
     /// Terminal text size in px; `None` is the default (13).
@@ -44,7 +46,7 @@ impl Default for Settings {
         Settings {
             projects_dir: None,
             machine: None,
-            favorites: vec![],
+            favorites: BTreeMap::new(),
             ui_font_size: None,
             terminal_font_size: None,
             terminal_line_height: None,
@@ -81,6 +83,33 @@ pub fn check_size(v: Option<u8>, range: std::ops::RangeInclusive<u8>, what: &str
         )),
         _ => Ok(v),
     }
+}
+
+/// The project kinds favorites are kept for, as `projects::Kind` serializes them.
+pub const KINDS: [&str; 7] = ["laravel-rust", "rust", "laravel", "php", "node", "static", "unknown"];
+
+pub fn check_kind(kind: &str) -> Result<(), String> {
+    if KINDS.contains(&kind) {
+        Ok(())
+    } else {
+        Err(format!("Unknown project kind: {kind}"))
+    }
+}
+
+/// Reads favorites by kind. Older settings kept one list for every project, made of
+/// Laravel commands (`php artisan …`); that list becomes the Laravel list only.
+fn favorites_by_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Vec<String>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        ByKind(BTreeMap<String, Vec<String>>),
+        Shared(Vec<String>),
+    }
+    Ok(match Stored::deserialize(d)? {
+        Stored::ByKind(m) => m,
+        Stored::Shared(list) if list.is_empty() => BTreeMap::new(),
+        Stored::Shared(list) => BTreeMap::from([("laravel".to_string(), list)]),
+    })
 }
 
 /// A favorite is one line of shell, 1–300 characters.
@@ -137,7 +166,7 @@ mod tests {
         let s = Settings {
             projects_dir: Some("/tmp/x".into()),
             machine: Some("ubuntu".into()),
-            favorites: vec!["php artisan migrate:fresh --seed".into()],
+            favorites: BTreeMap::from([("laravel".into(), vec!["php artisan migrate:fresh --seed".into()])]),
             ui_font_size: Some(15),
             terminal_font_size: Some(14),
             terminal_line_height: Some(1.4),
@@ -177,5 +206,24 @@ mod tests {
         assert_eq!(f, ["npm run dev", "ls"]);
         assert!(clean_favorites(vec!["a\nb".into()]).is_err());
         assert!(clean_favorites(vec!["  ".into()]).is_err());
+    }
+
+    #[test]
+    fn favorites_by_kind() {
+        let s: Settings = serde_json::from_str(r#"{"favorites":{"laravel":["php artisan test"],"rust":["cargo run"]}}"#).unwrap();
+        assert_eq!(s.favorites["laravel"], ["php artisan test"]);
+        assert_eq!(s.favorites["rust"], ["cargo run"]);
+        assert!(check_kind("laravel-rust").is_ok() && check_kind("nope").is_err());
+    }
+
+    #[test]
+    fn shared_favorites_become_laravel_only() {
+        let s: Settings = serde_json::from_str(r#"{"machine":"ubuntu","favorites":["php artisan config:cache"]}"#).unwrap();
+        assert_eq!(s.machine.as_deref(), Some("ubuntu"));
+        assert_eq!(s.favorites.len(), 1);
+        assert_eq!(s.favorites["laravel"], ["php artisan config:cache"]);
+        assert!(!s.favorites.contains_key("laravel-rust"));
+        let empty: Settings = serde_json::from_str(r#"{"favorites":[]}"#).unwrap();
+        assert!(empty.favorites.is_empty());
     }
 }

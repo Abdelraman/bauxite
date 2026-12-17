@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { terminalLineHeight, terminalSize, uiZoom } from "./zoom";
-import { api, errorText, Project, ProjectKind, Settings, Worker } from "./api";
+import { api, errorText, Project, ProjectKind, RustApp, Settings, Worker } from "./api";
 import { Folder, Refresh, Reveal } from "./icons";
 import { useRefresh } from "./useRefresh";
 import QuickOpen from "./QuickOpen";
@@ -13,9 +13,11 @@ import TechLogo from "./TechLogo";
 import { Globe, Search } from "./icons";
 import { AUTO_META } from "./autoServices";
 
-/** Names of what runs for a project: its queue worker or Horizon, Reverb, and the `<path>#<kind>` extras. */
-export function runningNames(worker: Worker | undefined, reverb: Worker | undefined, extras: Worker[]): string[] {
+/** Names of what runs for a project: its Rust app server, queue worker or Horizon, Reverb, and the `<path>#<kind>` extras. */
+export function runningNames(worker: Worker | undefined, reverb: Worker | undefined, extras: Worker[], rust?: RustApp): string[] {
   const out: string[] = [];
+  if (rust?.status === "running") out.push("App server");
+  else if (rust?.status === "building") out.push("Building");
   if (worker?.running) out.push(worker.queue === "horizon" ? AUTO_META.horizon.name : AUTO_META.queue.name);
   if (reverb?.running) out.push(AUTO_META.reverb.name);
   for (const w of extras) {
@@ -100,6 +102,28 @@ export default function Projects({
       un.then((f) => f());
     };
   }, []);
+  // Laravel-for-Rust apps the machine's daemon started on a visit to their .test site, by folder name.
+  const [rustApps, setRustApps] = useState<Record<string, RustApp>>({});
+  useEffect(() => {
+    if (!machine) {
+      setRustApps({});
+      return;
+    }
+    let live = true;
+    const poll = () =>
+      api
+        .rustApps(machine)
+        .then((list) => live && setRustApps(Object.fromEntries(list.map((a) => [a.site, a]))))
+        .catch(() => {});
+    poll();
+    // The daemon starts apps on a browser visit and stops them when idle, so there's no event to listen to.
+    const t = setInterval(() => !hidden && poll(), 5000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [machine, hidden]);
+  const rustOf = (path: string) => rustApps[path.slice(path.lastIndexOf("/") + 1)];
   const extrasOf = (path: string) => Object.values(extras).filter((w) => w.path.startsWith(`${path}#`));
   const onReverb = useCallback((path: string, w: Worker | null) => {
     setReverbs((all) => {
@@ -190,12 +214,14 @@ export default function Projects({
           reverb={reverbs[current.path] ?? null}
           onReverb={(w) => onReverb(current.path, w)}
           extras={extrasOf(current.path)}
+          rustApp={rustOf(current.path)}
           autoServices={settings?.autoServices ?? true}
-          favorites={settings?.favorites ?? []}
+          favorites={settings?.favorites?.[current.kind] ?? []}
+          favoritesScope={KIND_LABEL[current.kind]}
           // The window is zoomed by the interface size; undo that so the terminal shows its own size.
           terminalFontSize={terminalSize(settings) / uiZoom(settings)}
           terminalLineHeight={terminalLineHeight(settings)}
-          onFavorites={async (list) => onSettings(await api.setFavorites(list))}
+          onFavorites={async (list) => onSettings(await api.setFavorites(current.kind, list))}
           onBack={() => {
             setFlash(current.path);
             setOpenPath(null);
@@ -270,7 +296,7 @@ export default function Projects({
           ) : (
             <ProjectGroups
               projects={projects}
-              running={(p) => runningNames(workers[p.path], reverbs[p.path], extrasOf(p.path))}
+              running={(p) => runningNames(workers[p.path], reverbs[p.path], extrasOf(p.path), rustOf(p.path))}
               busy={refreshing}
               flash={flash}
               onOpen={setOpenPath}

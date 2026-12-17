@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { AutoKind, isLaravel, Project, Worker } from "./api";
+import { AutoKind, isLaravel, Project, RustApp, Worker } from "./api";
 import { Activity, Bolt, Broadcast, ChevronLeft, Clock, Gauge, Globe, Layers, Mail, Reveal, TerminalIcon } from "./icons";
 import { KIND_LABEL, runningNames } from "./Projects";
 import TerminalPane from "./TerminalPane";
@@ -38,9 +38,11 @@ export default function ProjectView({
   onReverb,
   extras,
   autoServices,
+  rustApp,
   onBack,
   hidden = false,
   favorites,
+  favoritesScope,
   onFavorites,
   terminalFontSize,
   terminalLineHeight,
@@ -49,6 +51,8 @@ export default function ProjectView({
   terminalFontSize: number;
   terminalLineHeight: number;
   favorites: string[];
+  /** Who shares the favorites: "Laravel" → every Laravel project. */
+  favoritesScope: string;
   onFavorites: (list: string[]) => Promise<void>;
   project: Project;
   machine: string | null;
@@ -61,6 +65,8 @@ export default function ProjectView({
   extras: Worker[];
   /** Auto-start is on in Settings. */
   autoServices: boolean;
+  /** Its Laravel-for-Rust app server, when the machine's daemon knows it. */
+  rustApp?: RustApp;
   onBack: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("terminal");
@@ -83,7 +89,7 @@ export default function ProjectView({
   // Same sources as the tab dots, so the count matches them.
   const running = [
     ...new Set([
-      ...runningNames(worker ?? undefined, reverb ?? undefined, extras),
+      ...runningNames(worker ?? undefined, reverb ?? undefined, extras, rustApp),
       ...(services.list ?? []).filter((x) => x.worker?.running).map((x) => AUTO_META[x.kind].name),
     ]),
   ];
@@ -179,6 +185,7 @@ export default function ProjectView({
                 project={p}
                 active={!hidden && tab === "terminal"}
                 favorites={favorites}
+                favoritesScope={favoritesScope}
                 onFavorites={onFavorites}
                 fontSize={terminalFontSize}
                 lineHeight={terminalLineHeight}

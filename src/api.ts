@@ -35,7 +35,9 @@ export const api = {
   settings: () => invoke<Settings>("settings_get"),
   setProjectsDir: (path: string) => invoke<Settings>("settings_set_projects_dir", { path }),
   setMachine: (name: string) => invoke<Settings>("settings_set_machine", { name }),
-  setFavorites: (favorites: string[]) => invoke<Settings>("settings_set_favorites", { favorites }),
+  /** Pinned commands are shared by every project of one kind. */
+  setFavorites: (kind: ProjectKind, favorites: string[]) =>
+    invoke<Settings>("settings_set_favorites", { kind, favorites }),
   setFonts: (ui: number | null, terminal: number | null, lineHeight: number | null) =>
     invoke<Settings>("settings_set_fonts", { ui, terminal, lineHeight }),
   projects: () => invoke<Project[]>("projects_scan"),
@@ -54,6 +56,7 @@ export const api = {
   queueAction: (machine: string, path: string, action: QueueAction, id: string | null = null) =>
     invoke<string>("queue_action", { machine, path, action, id }),
   reverbServers: () => invoke<Worker[]>("reverb_servers"),
+  rustApps: (machine: string) => invoke<RustApp[]>("rust_apps", { machine }),
   reverbLog: (path: string) => invoke<string[]>("reverb_log", { path }),
   reverbStart: (machine: string, path: string) => invoke<Worker>("reverb_start", { machine, path }),
   reverbStop: (path: string) => invoke<Worker>("reverb_stop", { path }),
@@ -146,7 +149,8 @@ export type SitesProgress = {
 export type Settings = {
   projectsDir: string | null;
   machine: string | null;
-  favorites: string[];
+  /** Pinned terminal commands by project kind; every project of a kind shares a list. */
+  favorites: Partial<Record<ProjectKind, string[]>>;
   uiFontSize: number | null;
   terminalFontSize: number | null;
   terminalLineHeight: number | null;
@@ -213,6 +217,18 @@ export type ProjectKind =
   | "node"
   | "static"
   | "unknown";
+
+/** A Laravel-for-Rust app the on-demand daemon in the machine knows (started by visiting its .test site). */
+export type RustApp = {
+  /** The folder name. */
+  site: string;
+  port: number;
+  /** `running`, `building`, `stopped` or `exited N`. */
+  status: string;
+  /** Seconds since its last request, while running. */
+  idle: number | null;
+  url: string;
+};
 
 export type Project = {
   name: string;

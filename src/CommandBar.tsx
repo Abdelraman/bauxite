@@ -6,6 +6,7 @@ import { ChevronDown, Play, Star } from "./icons";
 export default function CommandBar({
   groups,
   favorites,
+  favoritesScope,
   onFavorites,
   run,
   disabled,
@@ -16,6 +17,8 @@ export default function CommandBar({
   extra?: ReactNode;
   groups: PresetGroup[];
   favorites: string[];
+  /** Every project of this kind shares the favorites ("Laravel"). */
+  favoritesScope: string;
   onFavorites: (list: string[]) => Promise<void>;
   run: (cmd: string) => void;
   disabled: boolean;
@@ -251,7 +254,7 @@ export default function CommandBar({
               />
               <button
                 className={`btn icon ghost star ${text.trim() && isFav(text.trim()) ? "on" : ""}`}
-                title="Add to favorites"
+                title={`Pin for every ${favoritesScope} project`}
                 disabled={!text.trim()}
                 onClick={() => {
                   const c = text.trim();
@@ -300,7 +303,7 @@ export default function CommandBar({
       <div className={`favs ${dragging ? "sorting" : ""}`} ref={favsRef}>
         {favorites.length === 0 ? (
           <span className="favs-empty">
-            <Star size={13} /> Star a command in Commands to pin it here
+            <Star size={13} /> Star a command in Commands to pin it for every {favoritesScope} project
           </span>
         ) : (
           pinned.map((c) => (

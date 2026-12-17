@@ -29,9 +29,54 @@ pub fn ensure(machine: &str, root: &str) -> Result<bool, String> {
     }
 }
 
+/// One app the daemon knows, as its `/status` reports it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct RustApp {
+    /// The folder name.
+    pub site: String,
+    pub port: u16,
+    /// `running`, `building` (process up, port not yet), `stopped` or `exited N`.
+    pub status: String,
+    /// Seconds since its last request, while running.
+    pub idle: Option<u64>,
+    pub url: String,
+}
+
+/// Asks the daemon in `machine` for its apps. Empty when the daemon isn't installed or down.
+const STATUS_SCRIPT: &str = r#"python3 - <<'PY' 2>/dev/null || echo '[]'
+import urllib.request
+print(urllib.request.urlopen("http://127.0.0.1:2399/status", timeout=2).read().decode())
+PY"#;
+
+pub fn status(machine: &str) -> Result<Vec<RustApp>, String> {
+    let out = orb::run_script(machine, STATUS_SCRIPT, &[])?;
+    parse_status(&out)
+}
+
+fn parse_status(out: &str) -> Result<Vec<RustApp>, String> {
+    let out = out.trim();
+    if out.is_empty() {
+        return Ok(vec![]);
+    }
+    serde_json::from_str(out).map_err(|e| format!("Unreadable Rust apps status: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_status() {
+        let json = r#"[{"site": "vuex5-rust", "port": 8100, "status": "running", "idle": 12, "url": "https://vuex5-rust.test"},
+                       {"site": "other", "port": 8101, "status": "stopped", "idle": null, "url": "https://other.test"}]"#;
+        let apps = parse_status(json).unwrap();
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].site, "vuex5-rust");
+        assert_eq!(apps[0].idle, Some(12));
+        assert_eq!(apps[1].idle, None);
+        assert_eq!(parse_status("[]\n").unwrap(), vec![]);
+        assert_eq!(parse_status("").unwrap(), vec![]);
+    }
 
     #[test]
     fn daemon_matches_the_site() {

@@ -263,11 +263,18 @@ fn settings_set_machine(app: AppHandle, name: String) -> Result<Settings, String
     Ok(s)
 }
 
+/// Saves the pinned commands shared by every project of one kind.
 #[tauri::command]
-fn settings_set_favorites(app: AppHandle, favorites: Vec<String>) -> Result<Settings, String> {
+fn settings_set_favorites(app: AppHandle, kind: String, favorites: Vec<String>) -> Result<Settings, String> {
+    settings::check_kind(&kind)?;
     let dir = config_dir(&app)?;
     let mut s = settings::load(&dir);
-    s.favorites = settings::clean_favorites(favorites)?;
+    let list = settings::clean_favorites(favorites)?;
+    if list.is_empty() {
+        s.favorites.remove(&kind);
+    } else {
+        s.favorites.insert(kind, list);
+    }
     settings::save(&dir, &s)?;
     Ok(s)
 }
@@ -422,6 +429,12 @@ async fn queue_action(
 
 /// The Reverb servers Bauxite runs, one per project (a second `Queues` runner).
 struct ReverbServers(Arc<queue::Queues>);
+
+/// Laravel-for-Rust apps the on-demand daemon in `machine` knows, with their state.
+#[tauri::command]
+async fn rust_apps(machine: String) -> Result<Vec<rustapps::RustApp>, String> {
+    blocking(move || rustapps::status(&machine)).await
+}
 
 #[tauri::command]
 fn reverb_servers(servers: tauri::State<ReverbServers>) -> Vec<queue::WorkerInfo> {
@@ -780,6 +793,7 @@ pub fn run() {
             queue_state,
             queue_action,
             reverb_servers,
+            rust_apps,
             reverb_log,
             reverb_start,
             reverb_stop,

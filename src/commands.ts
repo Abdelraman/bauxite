@@ -19,6 +19,22 @@ const ARTISAN: Preset[] = [
   { cmd: "php artisan key:generate", label: "Generate the app key" },
 ];
 
+/** Laravel for Rust: the `laravel` CLI runs the app's console commands. */
+const LARAVEL_RUST: Preset[] = [
+  { cmd: "laravel dev", label: "Start the dev processes" },
+  { cmd: "laravel migrate", label: "Run migrations" },
+  { cmd: "laravel migrate:fresh --seed", label: "Fresh database with seeders" },
+  { cmd: "laravel db:seed", label: "Run seeders" },
+  { cmd: "laravel migrate:status", label: "Migration status" },
+  { cmd: "laravel cache:clear", label: "Clear the cache" },
+  { cmd: "laravel route:list", label: "List routes" },
+  { cmd: "laravel queue:work", label: "Process queued jobs" },
+  { cmd: "laravel queue:failed", label: "List failed jobs" },
+  { cmd: "laravel schedule:list", label: "List scheduled tasks" },
+  { cmd: "laravel key:generate", label: "Generate the app key" },
+  { cmd: "laravel list", label: "Every command" },
+];
+
 const COMPOSER: Preset[] = [
   { cmd: "composer install", label: "Install PHP packages" },
   { cmd: "composer update", label: "Update PHP packages" },
@@ -49,6 +65,7 @@ export function presetsFor(p: Project): PresetGroup[] {
   const groups: PresetGroup[] = [];
   const kind: ProjectKind = p.kind;
   if (kind === "laravel") groups.push({ title: "Artisan", items: ARTISAN });
+  if (kind === "laravel-rust") groups.push({ title: "Laravel", items: LARAVEL_RUST });
   if (kind === "laravel" || kind === "php") groups.push({ title: "Composer", items: COMPOSER });
   if (kind === "laravel-rust" || kind === "rust") groups.push({ title: "Cargo", items: CARGO });
   if (p.hasPackageJson) groups.push({ title: "npm", items: NPM });
