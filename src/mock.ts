@@ -80,7 +80,7 @@ const queueState = {
 const now = () => Math.floor(Date.now() / 1000);
 const svc = (id: string, unit: string, name: string, group: string, catalog: string | null, version: string | null, ports: [number, string][], extra: object = {}) => ({
   id, unit, name, group, catalog, version, active: "active", sub: "running", enabled: true, since: now() - 3600 * 7 - 1260,
-  pid: 1800, memory: 46972928, removable: id !== "orb-rust", ports: ports.map(([port, label]) => ({ port, label, listening: true })), ...extra,
+  pid: 1800, memory: 46972928, removable: id !== "orb-rust", isDefault: id === "php-8.3", ports: ports.map(([port, label]) => ({ port, label, listening: true })), ...extra,
 });
 const services: any[] = [
   svc("mariadb", "mariadb", "MariaDB", "database", "mysql", "10.11.13", [[3306, "MySQL"]], { memory: 302755840 }),
@@ -250,7 +250,17 @@ export function installMocks() {
             defaultVersion: e.id === "php" ? "8.5" : e.defaultVersion,
             needs: e.id === "composer" ? ["php"] : e.id === "rust" ? ["base"] : [],
           }));
-        case "machine_install": {
+        case "machine_install": if (args.item === "php") {
+          for (const line of ["==> Adding the sury PHP repository", `==> Installing PHP ${args.version} (16 packages)`, `Setting up php${args.version}-fpm ...`, "==> FPM pool: workers on demand (stop after 10s idle)", `PHP ${args.version}.0 (cli)`]) {
+            await sleep(700);
+            await emit("install-log", { machine: args.name, item: "php", line });
+          }
+          const phpEntry = report.entries.find((e: any) => e.id === "php") as any;
+          phpEntry.versions = phpEntry.versions.filter((x: string) => x !== args.version);
+          const at = services.findIndex((x) => x.id === "orb-rust");
+          services.splice(at < 0 ? services.length : at, 0, svc(`php-${args.version}`, `php${args.version}-fpm`, `PHP-FPM ${args.version}`, "web", "php", `${args.version}.0`, [], { isDefault: false, since: now(), memory: 30000000 }));
+          return null;
+        } else {
           for (const line of ["==> Adding the NodeSource repository", "Hit:1 http://ports.ubuntu.com noble InRelease", "Setting up nodejs (24.11.0-1nodesource1) ...", "node v24.11.0, npm 11.6.1", `==> Done: ${args.item} ${args.version ?? ""}`]) {
             await sleep(300);
             await emit("install-log", { machine: args.name, item: args.item, line });
@@ -396,6 +406,13 @@ export function installMocks() {
           await sleep(1200);
           const sv = services.find((x) => x.unit === args.unit);
           if (sv) Object.assign(sv, args.action === "stop" ? { active: "inactive", sub: "dead", since: null, memory: null, ports: sv.ports.map((p: any) => ({ ...p, listening: false })) } : { active: "active", sub: "running", since: now(), memory: 30000000, ports: sv.ports.map((p: any) => ({ ...p, listening: true })) });
+          return null;
+        }
+        case "php_use": {
+          await sleep(900);
+          for (const x of services) if (x.id.startsWith("php-")) x.isDefault = x.id === `php-${args.version}`;
+          const sv = services.find((x) => x.id === `php-${args.version}`);
+          if (sv) Object.assign(sv, { active: "active", sub: "running", enabled: true, since: now(), memory: 30000000 });
           return null;
         }
         case "service_remove": {

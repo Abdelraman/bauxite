@@ -171,6 +171,7 @@ struct InstallLine {
 #[tauri::command]
 async fn machine_install(
     app: AppHandle,
+    sites: tauri::State<'_, Arc<sites::Sites>>,
     name: String,
     item: String,
     version: Option<String>,
@@ -187,17 +188,23 @@ async fn machine_install(
         (true, _) => return Err(format!("{} needs a valid version", entry.name)),
         (false, _) => None,
     };
+    let sites = Arc::clone(&sites);
     blocking(move || {
         let mut args = vec![item.as_str(), version.as_deref().unwrap_or("")];
         if let Some(p) = &password {
             args.push(p);
         }
-        orb::stream_script(&name, catalog::INSTALL_SCRIPT, &args, |line| {
+        let result = orb::stream_script(&name, catalog::INSTALL_SCRIPT, &args, |line| {
             let _ = app.emit(
                 "install-log",
                 InstallLine { machine: name.clone(), item: item.clone(), line },
             );
-        })
+        });
+        // The first PHP becomes the default, and the sites' FPM socket follows it.
+        if item == "php" {
+            sites.invalidate();
+        }
+        result
     })
     .await
 }
@@ -507,11 +514,35 @@ async fn service_logs(machine: String, unit: String) -> Result<Vec<String>, Stri
 
 /// Uninstalls a service; progress arrives as `install-log` events with the service id as item.
 #[tauri::command]
-async fn service_remove(app: AppHandle, machine: String, id: String, delete_data: bool) -> Result<(), String> {
+async fn service_remove(
+    app: AppHandle,
+    sites: tauri::State<'_, Arc<sites::Sites>>,
+    machine: String,
+    id: String,
+    delete_data: bool,
+) -> Result<(), String> {
+    let sites = Arc::clone(&sites);
     blocking(move || {
-        services::remove(&machine, &id, delete_data, |line| {
+        let result = services::remove(&machine, &id, delete_data, |line| {
             let _ = app.emit("install-log", InstallLine { machine: machine.clone(), item: id.clone(), line });
-        })
+        });
+        // Removing the default PHP moves php to another version; the sites follow it.
+        if id.starts_with("php-") {
+            sites.invalidate();
+        }
+        result
+    })
+    .await
+}
+
+/// Makes a PHP version the machine's default, for the CLI and the `.test` sites.
+#[tauri::command]
+async fn php_use(sites: tauri::State<'_, Arc<sites::Sites>>, machine: String, version: String) -> Result<(), String> {
+    let sites = Arc::clone(&sites);
+    blocking(move || {
+        services::use_php(&machine, &version)?;
+        sites.invalidate();
+        Ok(())
     })
     .await
 }
@@ -824,6 +855,7 @@ pub fn run() {
             service_action,
             service_logs,
             service_remove,
+            php_use,
             mail_list,
             mail_message,
             mail_headers,

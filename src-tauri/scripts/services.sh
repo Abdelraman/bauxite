@@ -35,4 +35,6 @@ unit_exists mailpit && show mailpit mailpit "$(mailpit version 2>/dev/null | hea
 unit_exists memcached && show memcached memcached "$(memcached -V 2>/dev/null | awk '{print $2}')"
 unit_exists orb-rust && show orb-rust orb-rust ""
 
+# The version the php command (and so the .test sites) runs.
+echo "php_default|$(has php && php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null)"
 echo "ports|$(ss -ltnH 2>/dev/null | awk '{n=split($4,a,":"); print a[n]}' | sort -un | tr '\n' ' ')"

@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, errorText, InstallLine, Service, ServiceAction, ServiceGroup } from "./api";
-import { Activity, Bolt, Check, Copy, Database, External, Globe, Logs, Mail, Play, Plus, Refresh, Restart, Server, Stop, Trash } from "./icons";
+import { Activity, Bolt, Check, ChevronDown, Copy, Database, External, Globe, Logs, Mail, Play, Plus, Refresh, Restart, Server, Stop, Trash } from "./icons";
 import PasswordField, { DEFAULT_DB_PASSWORD, validPassword } from "./PasswordField";
 import { useRefresh } from "./useRefresh";
 
@@ -116,6 +116,35 @@ export default function ServicesPage({ machine }: { machine: string }) {
     }
   };
 
+  const makeDefault = async (s: Service) => {
+    const v = s.id.slice(4);
+    mark(s.unit, "Switching…");
+    setError(null);
+    try {
+      await api.phpUse(machine, v);
+    } catch (e) {
+      setError(`Couldn't make PHP ${v} the default: ${errorText(e)}`);
+    } finally {
+      await load();
+      mark(s.unit, null);
+    }
+  };
+
+  /** Installs another PHP version; picking it as the default is a separate step. */
+  const installPhp = async (version: string) => {
+    mark("php", `Installing PHP ${version}…`);
+    setError(null);
+    try {
+      await api.install(machine, "php", version, null);
+    } catch (e) {
+      setError(`Couldn't install PHP ${version}: ${errorText(e)}`);
+    } finally {
+      await load();
+      mark("php", null);
+      setInstallLine((l) => ({ ...l, php: "" }));
+    }
+  };
+
   const install = async (catalog: string, name: string, password: string | null) => {
     mark(catalog, `Installing ${name}…`);
     setError(null);
@@ -207,7 +236,27 @@ export default function ServicesPage({ machine }: { machine: string }) {
               </p>
             </div>
             <div className="svc-lights" role="list" aria-label="Service states">
-              {list.map((s) => (
+              {list.map((s, i) => {
+                const php = s.id.startsWith("php-");
+                if (php) {
+                  // All PHP versions share one light, placed where the first one is.
+                  if (list.findIndex((x) => x.id.startsWith("php-")) !== i) return null;
+                  return (
+                    <PhpLight
+                      key="php"
+                      machine={machine}
+                      versions={list
+                        .filter((x) => x.id.startsWith("php-"))
+                        .sort((a, b) => b.id.slice(4).localeCompare(a.id.slice(4), undefined, { numeric: true }))}
+                      busy={busy}
+                      installLine={installLine.php ?? ""}
+                      onPick={makeDefault}
+                      onInstall={installPhp}
+                      onJump={jump}
+                    />
+                  );
+                }
+                return (
                 <button
                   key={s.unit}
                   role="listitem"
@@ -216,9 +265,10 @@ export default function ServicesPage({ machine }: { machine: string }) {
                   onClick={() => jump(s.unit)}
                 >
                   <span className="svc-light-led" />
-                  <span className="svc-light-name">{s.name.replace("PHP-FPM ", "PHP ")}</span>
+                  <span className="svc-light-name">{s.name}</span>
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -285,6 +335,168 @@ export default function ServicesPage({ machine }: { machine: string }) {
   );
 }
 
+/** The one light for every PHP version: shows the default and picks another. */
+function PhpLight({
+  machine,
+  versions,
+  busy,
+  installLine,
+  onPick,
+  onInstall,
+  onJump,
+}: {
+  machine: string;
+  versions: Service[];
+  busy: Record<string, string>;
+  /** Latest output line while a version installs. */
+  installLine: string;
+  onPick: (s: Service) => void;
+  onInstall: (version: string) => void;
+  onJump: (unit: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  /** Versions apt can install that aren't installed; null while asking. */
+  const [offer, setOffer] = useState<string[] | null>(null);
+  const [offerError, setOfferError] = useState<string | null>(null);
+  const installing = busy.php ?? null;
+  const installed = versions.map((s) => s.id.slice(4)).join(" ");
+
+  // Ask the machine what it can install when the menu opens, and again after an install.
+  useEffect(() => {
+    if (!open || installing) return;
+    let live = true;
+    setOfferError(null);
+    api
+      .probe(machine)
+      .then((r) => {
+        const have = installed.split(" ");
+        const php = r.entries.find((e) => e.id === "php");
+        if (live) setOffer((php?.versions ?? []).filter((v) => !have.includes(v)));
+      })
+      .catch((e) => live && setOfferError(errorText(e)));
+    return () => {
+      live = false;
+    };
+  }, [open, machine, installing, installed]);
+  const wrap = useRef<HTMLDivElement>(null);
+  const v = (s: Service) => s.id.slice(4);
+  const current = versions.find((s) => s.isDefault) ?? null;
+  const switching = versions.find((s) => busy[s.unit] === "Switching…");
+  const shown = switching ?? current ?? versions[0];
+  const moving = !!busy[shown.unit] || isMoving(shown) || !!installing;
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const label = current ? `PHP ${v(current)}` : "PHP";
+  return (
+    <div className="php-light-wrap" ref={wrap} role="listitem">
+      <button
+        className={`svc-light php-light ${moving ? "moving" : shown.active} ${open ? "open" : ""}`}
+        title={installing ?? (switching ? `Switching to PHP ${v(switching)}…` : current ? `Default PHP: ${v(current)}` : "No default PHP")}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="svc-light-led" />
+        <span className="svc-light-name">{switching ? `PHP ${v(switching)}` : label}</span>
+        {versions.length > 1 && <span className="php-light-more">+{versions.length - 1}</span>}
+        <ChevronDown size={13} />
+      </button>
+      {open && (
+        <div className="php-menu" role="menu" aria-label="Default PHP version">
+          <div className="php-menu-head">
+            <b>Default PHP</b>
+            <span>The php command and your .test sites use it.</span>
+          </div>
+          <div className="php-menu-list">
+            {versions.map((s) => {
+              const on = s.isDefault;
+              const work = busy[s.unit];
+              return (
+                <button
+                  key={s.unit}
+                  role="menuitemradio"
+                  aria-checked={on}
+                  className={`php-opt ${on ? "on" : ""}`}
+                  disabled={!!switching || !!work}
+                  onClick={() => {
+                    if (!on) onPick(s);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="php-radio" />
+                  <span className="php-opt-text">
+                    <b>PHP {v(s)}</b>
+                    <span>{s.version && s.version !== v(s) ? s.version : s.unit}</span>
+                  </span>
+                  <span className={`php-opt-state ${isUp(s) ? "up" : ""}`}>
+                    {work ?? (on ? "Default" : isUp(s) ? "Running" : "Stopped")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="php-menu-install">
+            <div className="php-menu-sub">Install another version</div>
+            {installing ? (
+              <div className="php-installing">
+                <span className="spinner" />
+                <span className="php-installing-text">
+                  <b>{installing}</b>
+                  <code>{installLine || "Starting…"}</code>
+                </span>
+              </div>
+            ) : offerError ? (
+              <div className="php-menu-note bad">Couldn't list versions: {offerError}</div>
+            ) : offer === null ? (
+              <div className="php-menu-note">
+                <span className="spinner" /> Asking {machine} for versions…
+              </div>
+            ) : offer.length === 0 ? (
+              <div className="php-menu-note">Every available version is installed.</div>
+            ) : (
+              <div className="php-chips">
+                {offer.map((ver) => (
+                  <button
+                    key={ver}
+                    className="php-chip"
+                    title={`Install PHP ${ver} with FPM and the usual Laravel extensions`}
+                    disabled={!!switching}
+                    onClick={() => onInstall(ver)}
+                  >
+                    <Plus size={12} /> {ver}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            className="php-menu-foot"
+            onClick={() => {
+              setOpen(false);
+              onJump((current ?? versions[0]).unit);
+            }}
+          >
+            Show PHP services
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const ServiceRow = forwardRef<
   HTMLDivElement,
   {
@@ -313,6 +525,11 @@ const ServiceRow = forwardRef<
         <div className="svc-main">
           <div className="svc-name">
             {s.name}
+            {s.isDefault && (
+              <span className="ver svc-default" title="The php command and your .test sites run this version">
+                Default
+              </span>
+            )}
             {!s.enabled && <span className="ver" title="Doesn't start with the machine">Manual start</span>}
           </div>
           {busy && line ? (
@@ -358,7 +575,12 @@ const ServiceRow = forwardRef<
             </button>
           )}
           {up ? (
-            <button className="btn" disabled={moving} onClick={() => onAction("stop")}>
+            <button
+              className="btn"
+              disabled={moving || s.isDefault}
+              title={s.isDefault ? "Your .test sites run on this version. Make another version the default first." : undefined}
+              onClick={() => onAction("stop")}
+            >
               <Stop size={14} /> Stop
             </button>
           ) : (
@@ -525,7 +747,9 @@ function removeCopy(s: Service) {
     default:
       return s.id === "nginx"
         ? { breaks: "Your .test sites stop loading until you install nginx again.", data: "its config in /etc/nginx", typed: false }
-        : { breaks: `Sites that run on PHP ${v} stop working. The php command moves to another installed version.`, data: `its config in /etc/php/${v}`, typed: false };
+        : s.isDefault
+          ? { breaks: `PHP ${v} is the default: the php command and your .test sites move to the newest version left, or stop working if it's the only one.`, data: `its config in /etc/php/${v}`, typed: false }
+          : { breaks: `Projects that need PHP ${v} have to use the default version instead.`, data: `its config in /etc/php/${v}`, typed: false };
   }
 }
 

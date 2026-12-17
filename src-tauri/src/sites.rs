@@ -616,6 +616,12 @@ pub struct Sites {
 }
 
 impl Sites {
+    /// Makes the watcher apply nginx again on its next round (about 3s), e.g. after
+    /// the default PHP changed, since the site's FPM socket follows it.
+    pub fn invalidate(&self) {
+        *self.applied.lock().unwrap() = None;
+    }
+
     pub fn error(&self) -> Option<String> {
         self.error.lock().unwrap().clone()
     }

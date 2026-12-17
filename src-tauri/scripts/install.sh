@@ -51,10 +51,19 @@ php)
             -e 's/^post_max_size = .*/post_max_size = 64M/' \
             -e 's/^max_execution_time = .*/max_execution_time = 300/' "$ini"
     fi
+    pool="/etc/php/$VER/fpm/pool.d/www.conf"
+    if [ -f "$pool" ]; then
+        # Workers start on the first request and stop when idle, so versions you
+        # aren't using cost almost nothing while they stay ready.
+        say "FPM pool: workers on demand (stop after 10s idle)"
+        sudo sed -i -E \
+            -e 's/^pm = .*/pm = ondemand/' \
+            -e 's/^;?pm.process_idle_timeout = .*/pm.process_idle_timeout = 10s/' "$pool"
+    fi
     sudo systemctl enable --now "php$VER-fpm"
     sudo systemctl restart "php$VER-fpm"
     if ! command -v php >/dev/null || [ "$(ls /usr/sbin/php-fpm[0-9]* | wc -l)" = 1 ]; then
-        for alt in php phar phar.phar; do
+        for alt in php phar phar.phar phpize php-config; do
             [ -e "/usr/bin/$alt$VER" ] && sudo update-alternatives --set "$alt" "/usr/bin/$alt$VER"
         done
     fi

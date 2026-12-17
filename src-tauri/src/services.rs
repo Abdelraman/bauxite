@@ -50,6 +50,8 @@ pub struct Service {
     pub ports: Vec<Port>,
     /// Bauxite can uninstall it (not orb-dev's own units).
     pub removable: bool,
+    /// PHP-FPM only: the version the `php` command and the `.test` sites run.
+    pub is_default: bool,
 }
 
 /// Name, group, catalog item and well-known ports of a service id.
@@ -100,6 +102,7 @@ pub fn parse(out: &str) -> Vec<Service> {
                     .map(|&(port, label)| Port { port, label, listening: listening.contains(&port) })
                     .collect(),
                 removable: removable(id),
+                is_default: false,
             });
         } else if let (Some(s), Some((k, v))) = (list.last_mut(), line.split_once('=')) {
             match k {
@@ -113,6 +116,10 @@ pub fn parse(out: &str) -> Vec<Service> {
                 _ => {}
             }
         }
+    }
+    if let Some(v) = out.lines().find_map(|l| l.strip_prefix("php_default|")).map(str::trim).filter(|v| !v.is_empty()) {
+        let id = format!("php-{v}");
+        list.iter_mut().filter(|s| s.id == id).for_each(|s| s.is_default = true);
     }
     list
 }
@@ -140,6 +147,25 @@ pub fn removable(id: &str) -> bool {
         num(parts.next()) && num(parts.next()) && parts.next().is_none()
     };
     matches!(id, "nginx" | "mariadb" | "postgres" | "redis" | "memcached" | "mailpit") || id.strip_prefix("php-").is_some_and(php)
+}
+
+/// Makes an installed PHP version the default: the `php`, `phar`, `phpize` and
+/// `php-config` commands point at it and its FPM runs and starts with the machine.
+/// The `.test` sites follow once nginx is applied again (`Sites::invalidate`).
+const PHP_USE_SCRIPT: &str = r#"set -e
+V="$1"
+[ -x "/usr/sbin/php-fpm$V" ] || { echo "PHP $V isn't installed" >&2; exit 2; }
+for alt in php phar phar.phar phpize php-config; do
+    [ -e "/usr/bin/$alt$V" ] && sudo update-alternatives --set "$alt" "/usr/bin/$alt$V" >/dev/null
+done
+sudo systemctl enable --now "php$V-fpm.service" 2>&1
+php -v | head -1"#;
+
+pub fn use_php(machine: &str, version: &str) -> Result<(), String> {
+    if !removable(&format!("php-{version}")) {
+        return Err(format!("not a PHP version: {version}"));
+    }
+    orb::run_script(machine, PHP_USE_SCRIPT, &[version]).map(|_| ())
 }
 
 /// Uninstalls a service; with `delete_data` its data and config go too.
@@ -185,7 +211,7 @@ mod tests {
     const OUT: &str = "@nginx|nginx|1.24.0 (Ubuntu)\nMainPID=6198\nMemoryCurrent=46972928\nActiveState=active\nSubState=running\n\
 UnitFileState=enabled\nActiveEnterTimestamp=@1797467966\n@php-8.3|php8.3-fpm|8.3.37\nMainPID=0\nMemoryCurrent=[not set]\n\
 ActiveState=inactive\nSubState=dead\nUnitFileState=disabled\nActiveEnterTimestamp=\n@postgres|postgresql@16-main|16\n\
-ActiveState=failed\nports|80 443 3306 6379\n";
+ActiveState=failed\nphp_default|8.3\nports|80 443 3306 6379\n";
 
     #[test]
     fn parses() {
@@ -197,6 +223,7 @@ ActiveState=failed\nports|80 443 3306 6379\n";
         assert!(s[0].enabled);
         assert_eq!(s[0].ports, [Port { port: 80, label: "HTTP", listening: true }, Port { port: 443, label: "HTTPS", listening: true }]);
         assert_eq!(s[1].name, "PHP-FPM 8.3");
+        assert!(s[1].is_default && !s[0].is_default);
         assert_eq!((s[1].active.as_str(), s[1].pid, s[1].memory, s[1].since), ("inactive", None, None, None));
         assert_eq!(s[2].group, Group::Database);
         assert_eq!(s[2].catalog, Some("postgres"));

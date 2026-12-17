@@ -89,6 +89,8 @@ export const api = {
   serviceLogs: (machine: string, unit: string) => invoke<string[]>("service_logs", { machine, unit }),
   serviceRemove: (machine: string, id: string, deleteData: boolean) =>
     invoke<void>("service_remove", { machine, id, deleteData }),
+  /** Makes a PHP version the default for the CLI and the .test sites. */
+  phpUse: (machine: string, version: string) => invoke<void>("php_use", { machine, version }),
   mailList: (machine: string, tag: string | null) => invoke<MailList>("mail_list", { machine, tag }),
   mailMessage: (machine: string, id: string) => invoke<MailMessage>("mail_message", { machine, id }),
   mailHeaders: (machine: string, id: string) => invoke<Record<string, string[]>>("mail_headers", { machine, id }),
@@ -321,6 +323,8 @@ export type Service = {
   ports: { port: number; label: string; listening: boolean }[];
   /** Bauxite can uninstall it. */
   removable: boolean;
+  /** PHP-FPM only: the version the php command and the .test sites run. */
+  isDefault: boolean;
 };
 
 /** Mailpit's own JSON shapes (API v1). */

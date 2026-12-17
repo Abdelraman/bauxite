@@ -34,12 +34,22 @@ nginx)
 php-*)
     V="${ID#php-}"
     [[ "$V" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "bad PHP version: $V" >&2; exit 2; }
+    # The default before removing: apt may move the php alternative on its own.
+    cur="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null || true)"
     sudo systemctl disable --now "php$V-fpm" 2>/dev/null || true
     drop "php$V-*"
     wipe "/etc/php/$V"
-    # Point php at another installed version, if any.
+    # If that was the default, point php at the newest version left, if any.
+    # Removing another version leaves the default alone.
     other="$(ls /usr/bin/php[0-9]* 2>/dev/null | grep -E 'php[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)"
-    [ -n "$other" ] && sudo update-alternatives --set php "$other" >/dev/null 2>&1 || true ;;
+    if [ -n "$other" ] && { [ -z "$cur" ] || [ "$cur" = "$V" ]; }; then
+        o="${other#/usr/bin/php}"
+        for alt in php phar phar.phar phpize php-config; do
+            [ -e "/usr/bin/$alt$o" ] && sudo update-alternatives --set "$alt" "/usr/bin/$alt$o" >/dev/null 2>&1 || true
+        done
+        sudo systemctl enable --now "php$o-fpm" 2>/dev/null || true
+        say "php now runs PHP $o"
+    fi ;;
 mariadb)
     sudo systemctl disable --now mariadb 2>/dev/null || sudo systemctl disable --now mysql 2>/dev/null || true
     drop 'mariadb-server*' 'mariadb-client*' mariadb-common 'mysql-server*' 'mysql-client*' mysql-common galera-4
