@@ -385,7 +385,11 @@ impl Autostart {
                 // A restart frees its own port first, so only look when it isn't running.
                 let restart = self.worker(path, kind).is_some_and(|w| w.running);
                 let bound = if restart { Vec::new() } else { octane::bound_ports(machine) };
-                octane::pick_port(Path::new(path), &taken, &bound)?
+                let port = octane::pick_port(Path::new(path), &taken, &bound)?;
+                if !restart {
+                    octane::clear_stale_state(machine, Path::new(path));
+                }
+                port
             }
             _ => 0,
         };

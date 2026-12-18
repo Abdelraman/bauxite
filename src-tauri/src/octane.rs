@@ -151,6 +151,37 @@ pub fn pick_port(dir: &Path, taken: &[u16], bound: &[u16]) -> Result<u16, String
         .unwrap_or(FIRST_PORT))
 }
 
+/// Octane's state file, where `octane:start` looks for a running server.
+fn state_file(dir: &Path) -> std::path::PathBuf {
+    dir.join("storage/logs/octane-server-state.json")
+}
+
+/// Whether the state file still names a server (`masterProcessId` is set).
+fn state_names_server(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|j| j.get("masterProcessId").cloned())
+        .is_some_and(|v| !v.is_null())
+}
+
+/// Drops a stale state file before FrankenPHP starts. Octane says "FrankenPHP
+/// server is already running" when the file has a `masterProcessId` and its
+/// admin port answers, and with several projects on one machine that port
+/// (2019, 2020, …) is often held by another project's FrankenPHP, which
+/// answers. The file stays when this project's FrankenPHP really runs.
+pub fn clear_stale_state(machine: &str, dir: &Path) {
+    let file = state_file(dir);
+    let Ok(text) = fs::read_to_string(&file) else { return };
+    if info(dir).server != "frankenphp" || !state_names_server(&text) {
+        return;
+    }
+    let project = orb::machine_path(&dir.to_string_lossy());
+    let script = r#"ps -eo args= | grep '[f]rankenphp' | grep -F -- "$1/vendor/laravel/octane/" >/dev/null && echo yes || echo no"#;
+    if orb::run_script(machine, script, &[&project]).is_ok_and(|out| out.trim() == "no") {
+        let _ = fs::remove_file(&file);
+    }
+}
+
 /// What auto-start lists for the project.
 pub fn reason(dir: &Path) -> String {
     let i = info(dir);
@@ -261,6 +292,14 @@ mod tests {
         assert_eq!(admin_port(7000), Some(1019));
         assert_eq!(parse_bound("127.0.0.1:2019\n*:8000\n[::]:22\n\n"), [2019, 8000, 22]);
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn stale_state_file() {
+        assert!(state_names_server(r#"{"masterProcessId": 114475, "state": {"adminPort": 2019}}"#));
+        assert!(!state_names_server(r#"{"masterProcessId": null}"#));
+        assert!(!state_names_server("{}"));
+        assert!(!state_names_server("not json"));
     }
 
     #[test]
