@@ -161,7 +161,7 @@ fn laravel_projects(root: &Path) -> Vec<(String, String)> {
 }
 
 /// `php artisan config:cache` in the project, inside the machine.
-fn run_cache(machine: &str, path: &str) -> Result<(), String> {
+pub fn run_cache(machine: &str, path: &str) -> Result<(), String> {
     let mut last = String::new();
     orb::stream_script(
         machine,

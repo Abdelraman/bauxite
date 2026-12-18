@@ -459,9 +459,10 @@ fn reverb_log(servers: tauri::State<ReverbServers>, path: String) -> Vec<String>
 }
 
 #[tauri::command]
-fn reverb_start(
+async fn reverb_start(
     app: AppHandle,
-    servers: tauri::State<ReverbServers>,
+    servers: tauri::State<'_, ReverbServers>,
+    auto: tauri::State<'_, Arc<autostart::Autostart>>,
     machine: String,
     path: String,
 ) -> Result<queue::WorkerInfo, String> {
@@ -469,19 +470,25 @@ fn reverb_start(
     if !projects::has_reverb(Path::new(&dir)) {
         return Err("This project doesn't require laravel/reverb".into());
     }
-    let (a, b) = (app.clone(), app.clone());
-    servers.0.spawn(
-        &machine,
-        &path,
-        &orb::machine_path(&dir),
-        queue::Spawn::artisan(reverb::start_args(), None),
-        move |l| {
-            let _ = a.emit("reverb-log", l);
-        },
-        move |w| {
-            let _ = b.emit("reverb-server", w);
-        },
-    )
+    let (q, auto) = (Arc::clone(&servers.0), Arc::clone(&auto));
+    // Off the main thread: picking the port asks the machine.
+    blocking(move || {
+        let port = auto.reverb_port(&app, &machine, &path)?;
+        let (a, b) = (app.clone(), app.clone());
+        q.spawn(
+            &machine,
+            &path,
+            &orb::machine_path(&dir),
+            queue::Spawn::artisan(reverb::start_args(port), Some(port.to_string())),
+            move |l| {
+                let _ = a.emit("reverb-log", l);
+            },
+            move |w| {
+                let _ = b.emit("reverb-server", w);
+            },
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -650,16 +657,18 @@ fn autostart_log(auto: tauri::State<Arc<autostart::Autostart>>, path: String, ki
 }
 
 #[tauri::command]
-fn autostart_start(
+async fn autostart_start(
     app: AppHandle,
-    auto: tauri::State<Arc<autostart::Autostart>>,
+    auto: tauri::State<'_, Arc<autostart::Autostart>>,
     machine: String,
     path: String,
     kind: String,
 ) -> Result<queue::WorkerInfo, String> {
     let kind = autostart::Kind::parse(&kind)?;
     project_path(&app, &path)?;
-    auto.start(&app, &machine, &path, kind, false)
+    // Off the main thread: picking an Octane or Reverb port asks the machine.
+    let a = Arc::clone(&auto);
+    blocking(move || a.start(&app, &machine, &path, kind, false)).await
 }
 
 #[tauri::command]
