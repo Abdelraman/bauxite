@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AutoKind, isLaravel, Project, RustApp, Worker } from "./api";
-import { Activity, Bolt, Broadcast, ChevronLeft, Clock, Gauge, Globe, Layers, Mail, Reveal, TerminalIcon } from "./icons";
+import { Activity, Bolt, Broadcast, ChevronLeft, Clock, Cloud, Gauge, Globe, Layers, Mail, Reveal, TerminalIcon } from "./icons";
 import { KIND_LABEL, runningNames } from "./Projects";
 import TerminalPane from "./TerminalPane";
 import TechLogo from "./TechLogo";
@@ -12,8 +12,9 @@ import { AUTO_META, AutoSwitch, isFailed, useAutoServices } from "./autoServices
 import BackgroundPane from "./BackgroundPane";
 import VitePane from "./VitePane";
 import OctanePane from "./OctanePane";
+import RemotePane from "./RemotePane";
 
-type Tab = "terminal" | "queues" | "horizon" | "scheduler" | "pulse" | "reverb" | "vite" | "octane" | "mail";
+type Tab = "terminal" | "queues" | "horizon" | "scheduler" | "pulse" | "reverb" | "vite" | "octane" | "mail" | "remote";
 
 /** Processes with no settings of their own get a plain tab. */
 const BACKGROUND = [
@@ -71,7 +72,8 @@ export default function ProjectView({
 }) {
   const [tab, setTab] = useState<Tab>("terminal");
   // Panes stay mounted once opened, so the shell keeps running across tab switches.
-  const [seen, setSeen] = useState<Record<Tab, boolean>>({ terminal: true, queues: false, horizon: false, scheduler: false, pulse: false, reverb: false, vite: false, octane: false, mail: false });
+  const [seen, setSeen] = useState<Record<Tab, boolean>>({ terminal: true, queues: false, horizon: false, scheduler: false, pulse: false, reverb: false, vite: false, octane: false, mail: false, remote: false });
+  const [remoteOn, setRemoteOn] = useState(false);
   const [unread, setUnread] = useState(0);
   const show = (t: Tab) => {
     setTab(t);
@@ -169,10 +171,27 @@ export default function ProjectView({
           <Mail size={15} /> Mail
           {unread > 0 && <span className="badge" title={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>}
         </button>
+        <button role="tab" aria-selected={tab === "remote"} className={tab === "remote" ? "on" : ""} onClick={() => show("remote")}>
+          <Cloud size={15} /> Remote
+          {remoteOn && <span className="pulse" title="Connected to a server" />}
+        </button>
+      </div>
+
+      {/* Remote servers don't need an OrbStack machine. */}
+      <div className="tab-panel panel-remote" hidden={tab !== "remote"}>
+        {seen.remote && (
+          <RemotePane
+            project={p}
+            active={!hidden && tab === "remote"}
+            fontSize={terminalFontSize}
+            lineHeight={terminalLineHeight}
+            onConnected={setRemoteOn}
+          />
+        )}
       </div>
 
       {!machine ? (
-        <div className="empty">
+        <div className="empty" hidden={tab === "remote"}>
           <h2>No machine is running</h2>
           <p className="muted">Start a machine under Machines to open a terminal, run queues, start Reverb or read mail.</p>
         </div>

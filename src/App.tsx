@@ -7,6 +7,7 @@ import MacTerminal from "./MacTerminal";
 import ConfirmDelete from "./ConfirmDelete";
 import PasswordField, { DEFAULT_DB_PASSWORD, validPassword } from "./PasswordField";
 import MachineDetail from "./MachineDetail";
+import MachineStats from "./MachineStats";
 import { useRefresh } from "./useRefresh";
 import Projects from "./Projects";
 import SettingsPage from "./SettingsPage";
@@ -571,6 +572,7 @@ function Machines({
                 </div>
               </dl>
               {work[hero.name]?.line && <p className="work-line">{work[hero.name].line}</p>}
+              {hero.state === "running" && !work[hero.name] && <MachineStats name={hero.name} />}
               <div className="actions">
                 <button
                   className="btn primary"

@@ -32,6 +32,24 @@ export const THEME = {
 
 export type ShellState = "starting" | "open" | "ended";
 
+/** Where a terminal's input goes and its output comes from. */
+export type ShellIO = {
+  write: (id: number, data: string) => Promise<void>;
+  resize: (id: number, cols: number, rows: number) => Promise<void>;
+  close: (id: number) => Promise<void>;
+  outputEvent: string;
+  exitEvent: string;
+};
+
+/** Shells in a machine or on the Mac (`term.rs`). */
+export const LOCAL_IO: ShellIO = {
+  write: api.termWrite,
+  resize: api.termResize,
+  close: api.termClose,
+  outputEvent: "term-output",
+  exitEvent: "term-exit",
+};
+
 /**
  * An xterm.js terminal wired to a backend PTY shell.
  * `open` starts the shell (given the terminal's size) and returns its id; a change
@@ -43,7 +61,11 @@ export function useShell({
   active,
   fontSize,
   lineHeight,
+  io = LOCAL_IO,
+  endedText = "shell ended",
 }: {
+  io?: ShellIO;
+  endedText?: string;
   open: (cols: number, rows: number) => Promise<number>;
   key: string;
   active: boolean;
@@ -69,6 +91,10 @@ export function useShell({
   lineRef.current = lineHeight;
   const openRef = useRef(open);
   openRef.current = open;
+  const ioRef = useRef(io);
+  ioRef.current = io;
+  const endedRef = useRef(endedText);
+  endedRef.current = endedText;
 
   useEffect(() => {
     const el = host.current!;
@@ -97,20 +123,21 @@ export function useShell({
 
     let id: number | null = null;
     let closed = false;
+    const io = ioRef.current;
     // Output can arrive before the open call returns the id; hold it until then.
     const early: TermOutput[] = [];
-    const unOut = listen<TermOutput>("term-output", ({ payload }) => {
+    const unOut = listen<TermOutput>(io.outputEvent, ({ payload }) => {
       if (id === null) early.push(payload);
       else if (payload.id === id) term.write(payload.data);
     });
-    const unExit = listen<number>("term-exit", ({ payload }) => {
+    const unExit = listen<number>(io.exitEvent, ({ payload }) => {
       if (payload === id) {
         setState("ended");
-        term.write("\r\n\x1b[2m[shell ended]\x1b[0m\r\n");
+        term.write(`\r\n\x1b[2m[${endedRef.current}]\x1b[0m\r\n`);
       }
     });
 
-    const input = term.onData((d) => id !== null && api.termWrite(id, d).catch(() => {}));
+    const input = term.onData((d) => id !== null && io.write(id, d).catch(() => {}));
     const titled = term.onTitleChange((t) => setTitle(t));
     // Copy on select, like iTerm: the selection goes to the clipboard when the mouse is released.
     let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -130,13 +157,13 @@ export function useShell({
           .catch(() => {});
       }, 120);
     });
-    const resize = term.onResize(({ cols, rows }) => id !== null && api.termResize(id, cols, rows).catch(() => {}));
+    const resize = term.onResize(({ cols, rows }) => id !== null && io.resize(id, cols, rows).catch(() => {}));
 
     Promise.all([unOut, unExit])
       .then(() => openRef.current(term.cols, term.rows))
       .then((got) => {
         if (closed) {
-          api.termClose(got);
+          io.close(got);
           return;
         }
         id = got;
@@ -168,7 +195,7 @@ export function useShell({
       resize.dispose();
       unOut.then((f) => f());
       unExit.then((f) => f());
-      if (id !== null) api.termClose(id);
+      if (id !== null) io.close(id);
       idRef.current = null;
       term.dispose();
       termRef.current = null;
@@ -197,7 +224,7 @@ export function useShell({
   const runCommand = (cmd: string) => {
     const id = idRef.current;
     if (id === null) return;
-    api.termWrite(id, `\x15${cmd}\r`).catch(() => {});
+    ioRef.current.write(id, `\x15${cmd}\r`).catch(() => {});
     termRef.current?.focus();
   };
 

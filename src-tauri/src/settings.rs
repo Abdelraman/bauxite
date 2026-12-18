@@ -211,6 +211,8 @@ mod tests {
             auto_config_cache: false,
             sites_enabled: true,
             auto_update: false,
+            nav_layout: "top".into(),
+            theme: "dark".into(),
         };
         save(&dir, &s).unwrap();
         assert_eq!(load(&dir), s);

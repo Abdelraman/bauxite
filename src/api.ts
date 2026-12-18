@@ -105,6 +105,7 @@ export const api = {
   sitesCaPath: () => invoke<string>("sites_ca_path"),
   catalogPreview: () => invoke<Entry[]>("catalog_preview"),
   probe: (name: string) => invoke<MachineReport>("machine_probe", { name }),
+  machineStats: (name: string) => invoke<MachineStats>("machine_stats", { name }),
   install: (name: string, item: string, version: string | null, password: string | null = null) =>
     invoke<void>("machine_install", { name, item, version, password }),
 };
@@ -222,6 +223,32 @@ export type Probe = {
   phpVersions: string[];
   phpDefault: string | null;
   phpAvailable: string[];
+};
+
+/** Live resource use of a running machine. Byte counts are bytes, rates are bytes per second. */
+export type MachineStats = {
+  /** This machine's CPU use, percent of all cores. */
+  cpu: number;
+  /** The whole OrbStack VM's CPU use, percent of all cores. */
+  vmCpu: number;
+  cores: number;
+  load: [number, number, number];
+  memoryUsed: number;
+  memoryTotal: number;
+  memoryCache: number;
+  vmMemoryUsed: number;
+  swapUsed: number;
+  swapTotal: number;
+  diskUsed: number;
+  diskTotal: number;
+  netRx: number;
+  netTx: number;
+  netRxTotal: number;
+  netTxTotal: number;
+  uptime: number;
+  processes: number;
+  /** Busiest first; cpu is percent of one core. */
+  top: { pid: number; name: string; cpu: number; memory: number }[];
 };
 
 export type MachineReport = { probe: Probe; entries: Entry[]; usedProjects: boolean };

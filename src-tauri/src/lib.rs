@@ -8,11 +8,13 @@ mod octane;
 mod orb;
 mod projects;
 mod queue;
+mod remote;
 mod reverb;
 mod rustapps;
 mod services;
 mod settings;
 mod sites;
+mod stats;
 mod term;
 mod updater;
 mod tls;
@@ -136,6 +138,12 @@ async fn machine_probe(app: AppHandle, name: String) -> Result<MachineReport, St
         })
     })
     .await
+}
+
+/// Live CPU, memory, disk and network use of a running machine.
+#[tauri::command]
+async fn machine_stats(name: String) -> Result<stats::Stats, String> {
+    blocking(move || stats::read(&name)).await
 }
 
 /// A line of progress from a machine action (create).
@@ -443,6 +451,258 @@ fn term_resize(terms: tauri::State<Arc<term::Terms>>, id: u32, cols: u16, rows: 
 #[tauri::command]
 fn term_close(terms: tauri::State<Arc<term::Terms>>, id: u32) {
     terms.close(id);
+}
+
+// ---- Remote servers ----
+
+type RemotesState<'a> = tauri::State<'a, Arc<remote::Remotes>>;
+
+fn remote_server(app: &AppHandle, path: &str, id: &str) -> Result<(String, remote::config::RemoteServer), String> {
+    let project = project_path(app, path)?;
+    let s = remote::config::find(&config_dir(app)?, &project, id)?;
+    Ok((project, s))
+}
+
+#[tauri::command]
+fn remote_servers(app: AppHandle, path: String) -> Result<Vec<remote::config::RemoteServer>, String> {
+    let project = project_path(&app, &path)?;
+    Ok(remote::config::list(&config_dir(&app)?, &project))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteSaved {
+    server: remote::config::RemoteServer,
+    servers: Vec<remote::config::RemoteServer>,
+}
+
+/// Adds or updates a server. `secret` (password or key passphrase) goes to the Keychain:
+/// `None` keeps the saved one, `Some("")` deletes it.
+#[tauri::command]
+async fn remote_save(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    path: String,
+    server: remote::config::RemoteServer,
+    secret: Option<String>,
+) -> Result<RemoteSaved, String> {
+    let project = project_path(&app, &path)?;
+    let (server, servers) = remote::config::upsert(&config_dir(&app)?, &project, server)?;
+    match secret.as_deref() {
+        Some("") => {
+            let _ = remote::config::delete_secret(&server.id);
+        }
+        Some(v) => remote::config::set_secret(&server.id, v)?,
+        None => {}
+    }
+    remotes.forget(&server.id).await;
+    Ok(RemoteSaved { server, servers })
+}
+
+#[tauri::command]
+async fn remote_delete(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<Vec<remote::config::RemoteServer>, String> {
+    let project = project_path(&app, &path)?;
+    remotes.forget(&id).await;
+    remote::config::remove(&config_dir(&app)?, &project, &id)
+}
+
+/// Whether a password or passphrase is saved for the server (without reading it out).
+#[tauri::command]
+async fn remote_has_secret(id: String) -> Result<bool, String> {
+    blocking(move || Ok(remote::config::get_secret(&id).is_some())).await
+}
+
+#[tauri::command]
+fn remote_ssh_config_hosts() -> Vec<remote::config::SshHost> {
+    remote::config::ssh_config_hosts()
+}
+
+#[tauri::command]
+fn remote_default_steps() -> Vec<String> {
+    remote::config::laravel_steps()
+}
+
+#[tauri::command]
+async fn remote_test(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<remote::actions::TestResult, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.test(&s).await
+}
+
+#[tauri::command]
+fn remote_trust_host(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, fingerprint: String) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.trust(&s, &fingerprint)
+}
+
+#[tauri::command]
+async fn remote_shell_open(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    path: String,
+    id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<u32, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    let (a, b) = (app.clone(), app.clone());
+    remotes
+        .open_shell(
+            &s,
+            cols,
+            rows,
+            move |out| {
+                let _ = a.emit("remote-output", out);
+            },
+            move |id| {
+                let _ = b.emit("remote-exit", id);
+            },
+        )
+        .await
+}
+
+#[tauri::command]
+fn remote_shell_write(remotes: RemotesState<'_>, id: u32, data: String) -> Result<(), String> {
+    remotes.shell_write(id, &data)
+}
+
+#[tauri::command]
+fn remote_shell_resize(remotes: RemotesState<'_>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+    remotes.shell_resize(id, cols, rows)
+}
+
+#[tauri::command]
+fn remote_shell_close(remotes: RemotesState<'_>, id: u32) {
+    remotes.shell_close(id);
+}
+
+#[tauri::command]
+async fn sftp_list(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, dir: String) -> Result<remote::sftp::Listing, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.sftp_list(&s, &dir).await
+}
+
+#[tauri::command]
+async fn sftp_search(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    path: String,
+    id: String,
+    dir: String,
+    query: String,
+) -> Result<remote::actions::SearchResult, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.search(&s, &dir, &query).await
+}
+
+#[tauri::command]
+async fn sftp_mkdir(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, dir: String) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.sftp_mkdir(&s, &dir).await
+}
+
+#[tauri::command]
+async fn sftp_rename(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, from: String, to: String) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.sftp_rename(&s, &from, &to).await
+}
+
+#[tauri::command]
+async fn sftp_delete(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, paths: Vec<String>) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.sftp_delete(&s, &paths).await
+}
+
+#[tauri::command]
+async fn sftp_download(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    path: String,
+    id: String,
+    paths: Vec<String>,
+    local_dir: String,
+    transfer_id: String,
+) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    let local = PathBuf::from(&local_dir);
+    if !local.is_dir() {
+        return Err(format!("Not a folder: {local_dir}"));
+    }
+    let a = app.clone();
+    remotes
+        .sftp_download(s, paths, local, transfer_id, move |p| {
+            let _ = a.emit("remote-transfer", p);
+        })
+        .await
+}
+
+#[tauri::command]
+async fn sftp_upload(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    path: String,
+    id: String,
+    paths: Vec<String>,
+    dir: String,
+    transfer_id: String,
+) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    let a = app.clone();
+    remotes
+        .sftp_upload(s, paths.into_iter().map(PathBuf::from).collect(), dir, transfer_id, move |p| {
+            let _ = a.emit("remote-transfer", p);
+        })
+        .await
+}
+
+#[tauri::command]
+fn sftp_cancel(remotes: RemotesState<'_>, transfer_id: String) {
+    remotes.stop_job(&format!("transfer:{transfer_id}"));
+}
+
+#[tauri::command]
+async fn remote_deploy(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, from: usize) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    let a = app.clone();
+    remotes
+        .deploy(s, from, move |e| {
+            let _ = a.emit("remote-deploy", e);
+        })
+        .await
+}
+
+#[tauri::command]
+fn remote_deploy_stop(remotes: RemotesState<'_>, id: String) {
+    remotes.stop_job(&remote::actions::deploy_key(&id));
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TailEnd {
+    server_id: String,
+    error: Option<String>,
+}
+
+#[tauri::command]
+async fn remote_tail_start(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    let (a, b) = (app.clone(), app.clone());
+    let sid = s.id.clone();
+    remotes
+        .tail(
+            s,
+            move |out| {
+                let _ = a.emit("remote-tail", out);
+            },
+            move |error| {
+                let _ = b.emit("remote-tail-end", TailEnd { server_id: sid, error });
+            },
+        )
+        .await
+}
+
+#[tauri::command]
+fn remote_tail_stop(remotes: RemotesState<'_>, id: String) {
+    remotes.stop_job(&remote::actions::tail_key(&id));
 }
 
 // ---- Project queues ----
@@ -869,13 +1129,14 @@ struct RestartImpact {
 #[tauri::command]
 fn update_restart_impact(
     terms: tauri::State<Arc<term::Terms>>,
+    remotes: tauri::State<Arc<remote::Remotes>>,
     queues: tauri::State<Arc<queue::Queues>>,
     reverbs: tauri::State<ReverbServers>,
     auto: tauri::State<Arc<autostart::Autostart>>,
 ) -> RestartImpact {
     let running = |ws: Vec<queue::WorkerInfo>| ws.into_iter().filter(|w| w.running).count();
     RestartImpact {
-        terminals: terms.count(),
+        terminals: terms.count() + remotes.shell_count(),
         services: running(queues.list()) + running(reverbs.0.list()) + running(auto.extras.list()),
     }
 }
@@ -913,6 +1174,7 @@ pub fn run() {
         .manage(auto)
         .manage(sites)
         .manage(terms)
+        .manage(Arc::new(remote::Remotes::default()))
         .manage(queues)
         .manage(ReverbServers(reverbs))
         .plugin(tauri_plugin_opener::init())
@@ -930,6 +1192,7 @@ pub fn run() {
             machine_create,
             machine_delete,
             machine_probe,
+            machine_stats,
             catalog_preview,
             machine_install,
             settings_get,
@@ -943,6 +1206,30 @@ pub fn run() {
             term_write,
             term_resize,
             term_close,
+            remote_servers,
+            remote_save,
+            remote_delete,
+            remote_has_secret,
+            remote_ssh_config_hosts,
+            remote_default_steps,
+            remote_test,
+            remote_trust_host,
+            remote_shell_open,
+            remote_shell_write,
+            remote_shell_resize,
+            remote_shell_close,
+            sftp_list,
+            sftp_search,
+            sftp_mkdir,
+            sftp_rename,
+            sftp_delete,
+            sftp_download,
+            sftp_upload,
+            sftp_cancel,
+            remote_deploy,
+            remote_deploy_stop,
+            remote_tail_start,
+            remote_tail_stop,
             queue_workers,
             queue_log,
             queue_start,

@@ -273,3 +273,65 @@ export const Gauge = ({ size }: P) => (
     <circle cx="12" cy="14" r="1.2" />
   </svg>
 );
+
+/** A cloud: a remote server. */
+export const Cloud = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6 3.8 3.8 0 0 1-.4 7.4z" />
+  </svg>
+);
+
+export const Upload = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+  </svg>
+);
+
+export const Download = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+  </svg>
+);
+
+export const FolderPlus = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <path d="M12 10.5v5M9.5 13h5" />
+  </svg>
+);
+
+export const FileIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+  </svg>
+);
+
+export const Pencil = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" />
+    <path d="m13.5 6.5 4 4" />
+  </svg>
+);
+
+/** A key: SSH keys and passwords. */
+export const Key = ({ size }: P) => (
+  <svg {...base(size)}>
+    <circle cx="8" cy="15" r="4" />
+    <path d="m11 12 9-9M16 7l3 3M14 9l2 2" />
+  </svg>
+);
+
+/** A rocket: deploy. */
+export const Rocket = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M12 15c4-2 7-6 7-12-6 0-10 3-12 7l5 5z" />
+    <path d="M7 10H4l3-4h4M14 17v3l4-3v-4M9 15c-2 0-4 2-4 5 3 0 5-2 5-4" />
+  </svg>
+);
+
+export const ArrowUp = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
+  </svg>
+);

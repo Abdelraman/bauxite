@@ -35,7 +35,7 @@ pub struct Output {
 
 /// Splits bytes into the longest valid UTF-8 prefix and the incomplete tail,
 /// so a character cut between two reads isn't turned into U+FFFD.
-fn utf8_split(buf: &[u8]) -> usize {
+pub(crate) fn utf8_split(buf: &[u8]) -> usize {
     match std::str::from_utf8(buf) {
         Ok(_) => buf.len(),
         Err(e) if e.error_len().is_none() => e.valid_up_to(),

@@ -175,6 +175,42 @@ const sitesStatus = () => ({
   error: null,
 });
 
+// A random walk, so the live charts move in the browser preview.
+let walk = { cpu: 8, mem: 1.1e9, rx: 4e4, rxTotal: 1.47e8, txTotal: 4.6e6, up: 83_000 };
+const mockStats = () => {
+  const r = (n: number) => (Math.random() - 0.5) * n;
+  const spike = Math.random() < 0.08 ? 30 : 0;
+  walk = {
+    cpu: Math.min(95, Math.max(1, walk.cpu * 0.7 + 6 + r(8) + spike)),
+    mem: Math.min(3.2e9, Math.max(0.8e9, walk.mem + r(6e7))),
+    rx: Math.max(0, walk.rx * 0.6 + 1.5e4 + r(3e4) + (Math.random() < 0.1 ? 9e5 : 0)),
+    rxTotal: walk.rxTotal + walk.rx * 2,
+    txTotal: walk.txTotal + walk.rx * 0.3,
+    up: walk.up + 2,
+  };
+  const node = walk.cpu * 9;
+  return {
+    cpu: walk.cpu, vmCpu: walk.cpu * 1.2 + 2, cores: 13, load: [0.92, 1.16, 1.02],
+    memoryUsed: walk.mem, memoryTotal: 12.6e9, memoryCache: 1.3e8, vmMemoryUsed: walk.mem * 1.6,
+    swapUsed: 0, swapTotal: 13.7e9, diskUsed: 27.8e9, diskTotal: 51.6e9,
+    netRx: walk.rx, netTx: walk.rx * 0.15, netRxTotal: walk.rxTotal, netTxTotal: walk.txTotal,
+    uptime: walk.up, processes: 49,
+    top: [
+      { pid: 129232, name: "node", cpu: node, memory: 1.7e8 },
+      { pid: 1844, name: "redis-server", cpu: 2 + r(2), memory: 1.33e7 },
+      { pid: 115158, name: "php-fpm8.3", cpu: Math.max(0, r(6)), memory: 1.41e8 },
+      { pid: 1803, name: "mariadbd", cpu: 0.4, memory: 4.1e8 },
+      { pid: 1621, name: "nginx", cpu: 0, memory: 9.2e6 },
+      { pid: 1, name: "systemd", cpu: 0, memory: 1.2e7 },
+    ].sort((a, b) => b.cpu - a.cpu),
+  };
+};
+
+let remoteServers: any[] = q.has("noremote") ? [] : [
+  { id: "srv-1", label: "Production", color: "red", host: "203.0.113.24", port: 22, user: "forge", auth: "agent", keyPath: null, remotePath: "/home/forge/shop", deploySteps: ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", "php artisan queue:restart"], logFile: "storage/logs/laravel.log" },
+  { id: "srv-2", label: "Staging", color: "amber", host: "staging.shop.example", port: 2222, user: "deploy", auth: "key", keyPath: "~/.ssh/staging", remotePath: "/var/www/shop", deploySteps: [], logFile: "" },
+];
+
 export function installMocks() {
   if (q.has("dark")) document.documentElement.dataset.theme = "dark";
   mockWindows("main");
@@ -240,6 +276,7 @@ export function installMocks() {
         case "settings_set_projects_dir": return (settings = { ...settings, projectsDir: args.path });
         case "projects_scan": return projects;
         case "machine_probe": return report;
+        case "machine_stats": return mockStats();
         case "catalog_preview":
           return report.entries.map((e: any) => ({
             ...e,
@@ -267,6 +304,73 @@ export function installMocks() {
           }
           return null;
         }
+        // ---- remote servers (?noremote: none yet) ----
+        case "remote_servers": return remoteServers;
+        case "remote_has_secret": return true;
+        case "remote_ssh_config_hosts": return [{ alias: "shop-prod", host: "203.0.113.24", user: "forge", port: null, identityFile: "~/.ssh/forge" }];
+        case "remote_default_steps": return ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", "php artisan queue:restart"];
+        case "remote_save": {
+          const srv = { ...args.server, id: args.server.id || `srv-${Date.now()}`, deploySteps: args.server.deploySteps.filter((x: string) => x.trim()) };
+          remoteServers = remoteServers.some((x) => x.id === srv.id) ? remoteServers.map((x) => (x.id === srv.id ? srv : x)) : [...remoteServers, srv];
+          return { server: srv, servers: remoteServers };
+        }
+        case "remote_delete": return (remoteServers = remoteServers.filter((x) => x.id !== args.id));
+        case "remote_test": await sleep(700); return { system: "Linux 6.8.0-49-generic", folderOk: true, folder: "/home/forge/shop" };
+        case "remote_trust_host": return null;
+        case "remote_shell_open": {
+          await sleep(400);
+          const id = 900 + Math.floor(Math.random() * 99);
+          setTimeout(() => emit("remote-output", { id, data: `Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-49-generic x86_64)\r\n\r\n\x1b[1;32mforge@shop-prod\x1b[0m:\x1b[1;34m~/shop\x1b[0m$ ` }), 200);
+          return id;
+        }
+        case "remote_shell_write": case "remote_shell_resize": case "remote_shell_close": return null;
+        case "sftp_list": {
+          await sleep(250);
+          const dir = args.dir === "~" ? "/home/forge" : args.dir;
+          const t = Math.floor(Date.now() / 1000);
+          const e = (name: string, isDir: boolean, size: number, ago: number, mode = isDir ? 0o755 : 0o644) => ({ name, path: `${dir}/${name}`, isDir, isLink: false, size, mtime: t - ago, mode });
+          return { path: dir, entries: [
+            e(".github", true, 0, 86400 * 9), e("app", true, 0, 3600 * 5), e("bootstrap", true, 0, 86400 * 30), e("config", true, 0, 86400 * 2),
+            e("database", true, 0, 86400 * 4), e("public", true, 0, 3600), e("resources", true, 0, 3600 * 3), e("routes", true, 0, 86400), e("storage", true, 0, 600),
+            e(".env", false, 1876, 86400 * 12, 0o600), e("artisan", false, 425, 86400 * 60, 0o755), e("composer.json", false, 2741, 86400 * 3), e("composer.lock", false, 412_884, 86400 * 3), e("package.json", false, 1032, 86400 * 20),
+          ] };
+        }
+        case "sftp_search": {
+          await sleep(500);
+          const t = Math.floor(Date.now() / 1000);
+          const hit = (p: string, isDir = false, size = 2400) => ({ name: p.split("/").pop(), path: `${args.dir}/${p}`, isDir, isLink: false, size, mtime: t - 7200, mode: isDir ? 0o755 : 0o644 });
+          return { truncated: false, entries: [hit("app/Http/Controllers/User", true), hit("app/Models/User.php", false, 3120), hit("app/Policies/UserPolicy.php", false, 1180), hit("database/factories/UserFactory.php", false, 940), hit("resources/views/users/index.blade.php", false, 5210)] };
+        }
+        case "sftp_upload": {
+          const base = { transferId: args.transferId, serverId: args.id, direction: "upload", name: "invoice-template.pdf", total: 8_400_000, done: false, error: null };
+          [0, 0.3, 0.62, 0.9].forEach((f, i) => setTimeout(() => emit("remote-transfer", { ...base, transferred: Math.round(base.total * f) }), i * 600));
+          return null;
+        }
+        case "sftp_download": case "sftp_mkdir": case "sftp_rename": case "sftp_delete": case "sftp_cancel": return null;
+        case "remote_deploy": {
+          const steps: string[] = remoteServers.find((x) => x.id === args.id)?.deploySteps ?? [];
+          const out = (data: string) => emit("remote-deploy", { kind: "output", serverId: args.id, data });
+          (async () => {
+            for (let i = args.from; i < steps.length; i++) {
+              emit("remote-deploy", { kind: "step", serverId: args.id, index: i, state: "running", code: null });
+              out(`\r\n\x1b[1m▸ ${steps[i]}\x1b[0m\r\n`);
+              await sleep(900);
+              const fail = q.has("fail") && i === 2;
+              out(fail ? "\x1b[31m  SQLSTATE[42S01]: Base table or view already exists: 1050 Table 'invoices' already exists\x1b[0m\r\n" : "  \x1b[32mINFO\x1b[0m  Done.\r\n");
+              emit("remote-deploy", { kind: "step", serverId: args.id, index: i, state: fail ? "failed" : "ok", code: fail ? 1 : 0 });
+              out(fail ? "\x1b[31m✗ failed (exit code 1)\x1b[0m\r\n" : "\x1b[2m\x1b[32m✓ done\x1b[0m\r\n");
+              if (fail) { emit("remote-deploy", { kind: "done", serverId: args.id, ok: false, stopped: false, failedAt: i }); return; }
+            }
+            emit("remote-deploy", { kind: "done", serverId: args.id, ok: true, stopped: false, failedAt: null });
+          })();
+          return null;
+        }
+        case "remote_deploy_stop": return null;
+        case "remote_tail_start": {
+          setTimeout(() => emit("remote-tail", { serverId: args.id, data: "[2026-12-18 12:01:44] production.INFO: Order 10482 paid {\"amount\":129.00}\r\n[2026-12-18 12:02:10] production.WARNING: Slow query (1.8s) on invoices\r\n[2026-12-18 12:03:31] production.ERROR: Stripe webhook signature mismatch\r\n" }), 300);
+          return null;
+        }
+        case "remote_tail_stop": return null;
         case "term_open": {
           const id = ++termSeq;
           setTimeout(() => emit("term-output", { id, data: `\x1b[1;32m➜\x1b[0m  \x1b[36m${args.path.split("/").pop()}\x1b[0m \x1b[1;34mgit:(\x1b[31mmain\x1b[34m)\x1b[0m ` }), 300);
