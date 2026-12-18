@@ -1,8 +1,11 @@
-//! Interactive shells inside a machine, one per terminal tab, over a PTY.
+//! Interactive shells over a PTY, one per terminal tab.
 //!
-//! `orb -m <machine> -w /mnt/mac/<project>` with no command opens the machine
-//! user's login shell (Linux, inside OrbStack) in the project folder as the
-//! machine sees it.
+//! Project terminals: `orb -m <machine> -w /mnt/mac/<project>` with no command
+//! opens the machine user's login shell (Linux, inside OrbStack) in the project
+//! folder as the machine sees it.
+//!
+//! Mac terminals: the user's own login shell on macOS, in their home folder,
+//! like a new Terminal.app window.
 
 use crate::orb;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
@@ -51,9 +54,6 @@ impl Terms {
         on_data: impl Fn(Output) + Send + 'static,
         on_exit: impl FnOnce(u32) + Send + 'static,
     ) -> Result<u32, String> {
-        let pty = native_pty_system()
-            .openpty(PtySize { rows: rows.max(2), cols: cols.max(10), pixel_width: 0, pixel_height: 0 })
-            .map_err(|e| format!("can't open a terminal: {e}"))?;
         let mut cmd = CommandBuilder::new(orb::orb()?);
         let inside = orb::machine_path(dir);
         cmd.args(["-m", orb::checked(machine)?, "-w", &inside]);
@@ -61,6 +61,44 @@ impl Terms {
         cmd.env("COLORTERM", "truecolor");
         // Pass the colour settings through to the Linux side.
         cmd.env("ORBENV", "TERM:COLORTERM");
+        self.spawn(cmd, cols, rows, on_data, on_exit)
+    }
+
+    /// Starts the user's macOS login shell in their home folder (not OrbStack).
+    pub fn open_mac(
+        self: &Arc<Self>,
+        cols: u16,
+        rows: u16,
+        on_data: impl Fn(Output) + Send + 'static,
+        on_exit: impl FnOnce(u32) + Send + 'static,
+    ) -> Result<u32, String> {
+        let home = std::env::var("HOME").map_err(|_| "Can't find your home folder".to_string())?;
+        let shell = mac_shell();
+        let mut cmd = CommandBuilder::new(&shell);
+        // A login shell, like Terminal.app: reads /etc/zprofile (path_helper) and the
+        // user's profile, so PATH is the one they know, not the app's bare one.
+        cmd.arg("-l");
+        cmd.cwd(&home);
+        cmd.env("HOME", &home);
+        cmd.env("SHELL", &shell);
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        cmd.env("LANG", std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into()));
+        cmd.env("TERM_PROGRAM", "Bauxite");
+        self.spawn(cmd, cols, rows, on_data, on_exit)
+    }
+
+    fn spawn(
+        self: &Arc<Self>,
+        cmd: CommandBuilder,
+        cols: u16,
+        rows: u16,
+        on_data: impl Fn(Output) + Send + 'static,
+        on_exit: impl FnOnce(u32) + Send + 'static,
+    ) -> Result<u32, String> {
+        let pty = native_pty_system()
+            .openpty(PtySize { rows: rows.max(2), cols: cols.max(10), pixel_width: 0, pixel_height: 0 })
+            .map_err(|e| format!("can't open a terminal: {e}"))?;
         let child = pty.slave.spawn_command(cmd).map_err(|e| format!("can't start the shell: {e}"))?;
         drop(pty.slave);
         let mut reader = pty.master.try_clone_reader().map_err(|e| e.to_string())?;
@@ -130,6 +168,31 @@ impl Terms {
     }
 }
 
+/// The user's login shell: `$SHELL` (set by launchd for apps), else their
+/// account's shell from Directory Services, else zsh (the macOS default).
+fn mac_shell() -> String {
+    let ok = |s: &str| s.starts_with('/') && std::path::Path::new(s).is_file();
+    if let Ok(s) = std::env::var("SHELL") {
+        if ok(&s) {
+            return s;
+        }
+    }
+    if let Ok(user) = std::env::var("USER") {
+        if let Ok(out) = std::process::Command::new("/usr/bin/dscl")
+            .args([".", "-read", &format!("/Users/{user}"), "UserShell"])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            if let Some(s) = text.split_whitespace().nth(1) {
+                if ok(s) {
+                    return s.to_string();
+                }
+            }
+        }
+    }
+    "/bin/zsh".into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,5 +203,22 @@ mod tests {
         assert_eq!(utf8_split(&s[..2]), 1);
         assert_eq!(utf8_split(s), s.len());
         assert_eq!(utf8_split(&[0x61, 0xff, 0x62]), 3);
+    }
+
+    /// Opens the real Mac shell and runs a command in it: `cargo test mac_shell_runs`.
+    #[test]
+    fn mac_shell_runs() {
+        let terms = Arc::new(Terms::default());
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let id = terms.open_mac(80, 24, move |o| { let _ = tx.send(o.data); }, |_| {}).unwrap();
+        terms.write(id, "echo BAUX_$((40+2)) $PWD\r").unwrap();
+        let mut got = String::new();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !got.contains("BAUX_42") && std::time::Instant::now() < end {
+            if let Ok(d) = rx.recv_timeout(std::time::Duration::from_millis(200)) { got.push_str(&d); }
+        }
+        terms.close(id);
+        assert!(got.contains("BAUX_42"), "no output: {got}");
+        assert!(got.contains(&std::env::var("HOME").unwrap()));
     }
 }

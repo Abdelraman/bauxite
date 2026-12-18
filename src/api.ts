@@ -43,6 +43,7 @@ export const api = {
   projects: () => invoke<Project[]>("projects_scan"),
   termOpen: (machine: string, path: string, cols: number, rows: number) =>
     invoke<number>("term_open", { machine, path, cols, rows }),
+  termOpenMac: (cols: number, rows: number) => invoke<number>("term_open_mac", { cols, rows }),
   termWrite: (id: number, data: string) => invoke<void>("term_write", { id, data }),
   termResize: (id: number, cols: number, rows: number) => invoke<void>("term_resize", { id, cols, rows }),
   termClose: (id: number) => invoke<void>("term_close", { id }),

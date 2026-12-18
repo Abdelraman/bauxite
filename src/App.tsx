@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, Distro, Entry, errorText, Machine, OrbStatus, Settings } from "./api";
-import { Activity, Folder, Gear, Mark, Plus, Refresh, Server, Trash } from "./icons";
+import { Activity, Folder, Gear, Mark, Plus, Refresh, Server, TerminalIcon, Trash } from "./icons";
+import MacTerminal from "./MacTerminal";
 import ConfirmDelete from "./ConfirmDelete";
 import PasswordField, { DEFAULT_DB_PASSWORD, validPassword } from "./PasswordField";
 import MachineDetail from "./MachineDetail";
@@ -15,7 +16,7 @@ import ServicesPage from "./ServicesPage";
 import { applyZoom, terminalLineHeight, terminalSize, uiZoom } from "./zoom";
 import "./App.css";
 
-type Page = "machines" | "projects" | "services";
+type Page = "machines" | "projects" | "services" | "terminal";
 
 export default function App() {
   const [status, setStatus] = useState<OrbStatus | null>(null);
@@ -87,7 +88,7 @@ export default function App() {
 
   const projectsOpen = ready && !!running?.length;
   useEffect(() => {
-    if (running && !running.length && page !== "machines") setPage("machines");
+    if (running && !running.length && page !== "machines" && page !== "terminal") setPage("machines");
   }, [running, page]);
   // The machine Projects and Services work in: the managed one when it runs, else the first running one.
   const activeMachine =
@@ -123,9 +124,12 @@ export default function App() {
 
   // Clicking Projects while it already shows takes an open project back to the list.
   const [listRequest, setListRequest] = useState(0);
+  // The Mac terminal starts its first shell on the first visit, then stays mounted.
+  const [termVisited, setTermVisited] = useState(false);
   const go = (p: Page) => {
     setSettingsOpen(false);
     setPage(p);
+    if (p === "terminal") setTermVisited(true);
     if (p === "machines") setManaging(null);
   };
 
@@ -155,6 +159,13 @@ export default function App() {
             }}
           >
             <Folder /> Projects
+          </button>
+          <button
+            className={!settingsOpen && page === "terminal" ? "on" : ""}
+            title="A shell on your Mac (not inside OrbStack)"
+            onClick={() => go("terminal")}
+          >
+            <TerminalIcon /> Terminal
           </button>
           <button
             className={projectsOpen && !settingsOpen && page === "services" ? "on" : ""}
@@ -195,7 +206,10 @@ export default function App() {
         <div className="drag" data-tauri-drag-region />
         <div className="page">
           {settingsOpen && <SettingsPage settings={settings} onSettings={setSettings} />}
-          <div className="page-body" hidden={settingsOpen}>
+          {termVisited && (
+            <MacTerminal visible={!settingsOpen && page === "terminal"} fontSize={termPx} lineHeight={termLh} />
+          )}
+          <div className="page-body" hidden={settingsOpen || page === "terminal"}>
           {error && <div className="banner error">{error}</div>}
           {!status ? (
             <p className="muted">Looking for OrbStack…</p>

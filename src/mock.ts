@@ -272,6 +272,11 @@ export function installMocks() {
           setTimeout(() => emit("term-output", { id, data: `\x1b[1;32m➜\x1b[0m  \x1b[36m${args.path.split("/").pop()}\x1b[0m \x1b[1;34mgit:(\x1b[31mmain\x1b[34m)\x1b[0m ` }), 300);
           return id;
         }
+        case "term_open_mac": {
+          const id = ++termSeq;
+          setTimeout(() => emit("term-output", { id, data: `Last login: Fri Dec 18 09:12:44 on ttys001\r\n\x1b[1;32m➜\x1b[0m  \x1b[36m~\x1b[0m ` }), 300);
+          return id;
+        }
         case "term_write": {
           if (String(args.data).includes("seed")) {
             const lines = ["users", "roles", "menus", "orders", "branches", "tables", "items", "invoices"].flatMap((m) =>

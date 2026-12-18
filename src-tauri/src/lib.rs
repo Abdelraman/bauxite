@@ -311,6 +311,71 @@ async fn projects_scan(app: AppHandle) -> Result<Vec<Project>, String> {
     blocking(move || projects::scan(Path::new(&dir))).await
 }
 
+// ---- Menu ----
+
+const CLOSE_TAB: &str = "close-tab";
+
+/// Tauri's default macOS menu, except ⌘W is "Close Tab" (the page closes its
+/// current terminal tab) instead of "Close Window", which would quit the app.
+fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem as P, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+    let name = app.package_info().name.clone();
+    let about = AboutMetadata {
+        name: Some(name.clone()),
+        version: Some(app.package_info().version.to_string()),
+        ..Default::default()
+    };
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                name,
+                true,
+                &[
+                    &P::about(app, None, Some(about))?,
+                    &P::separator(app)?,
+                    &P::services(app, None)?,
+                    &P::separator(app)?,
+                    &P::hide(app, None)?,
+                    &P::hide_others(app, None)?,
+                    &P::separator(app)?,
+                    &P::quit(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "File",
+                true,
+                &[&MenuItem::with_id(app, CLOSE_TAB, "Close Tab", true, Some("CmdOrCtrl+W"))?],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Edit",
+                true,
+                &[
+                    &P::undo(app, None)?,
+                    &P::redo(app, None)?,
+                    &P::separator(app)?,
+                    &P::cut(app, None)?,
+                    &P::copy(app, None)?,
+                    &P::paste(app, None)?,
+                    &P::select_all(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(app, "View", true, &[&P::fullscreen(app, None)?])?,
+            &Submenu::with_id_and_items(
+                app,
+                WINDOW_SUBMENU_ID,
+                "Window",
+                true,
+                &[&P::minimize(app, None)?, &P::maximize(app, None)?],
+            )?,
+            &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[])?,
+        ],
+    )
+}
+
 // ---- Project terminal ----
 
 /// A project folder inside the projects folder (so the UI can't open a shell anywhere).
@@ -338,6 +403,22 @@ fn term_open(
     terms.open(
         &machine,
         &dir,
+        cols,
+        rows,
+        move |out| {
+            let _ = a.emit("term-output", out);
+        },
+        move |id| {
+            let _ = b.emit("term-exit", id);
+        },
+    )
+}
+
+/// A shell on the Mac itself (the user's zsh in their home folder), not in a machine.
+#[tauri::command]
+fn term_open_mac(app: AppHandle, terms: tauri::State<Arc<term::Terms>>, cols: u16, rows: u16) -> Result<u32, String> {
+    let (a, b) = (app.clone(), app.clone());
+    terms.open_mac(
         cols,
         rows,
         move |out| {
@@ -803,7 +884,13 @@ pub fn run() {
             let up = Arc::new(updater::AppUpdater::new(app.package_info().version.to_string()));
             app.manage(Arc::clone(&up));
             up.run(app.handle().clone());
+            app.set_menu(app_menu(app.handle())?)?;
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == CLOSE_TAB {
+                let _ = app.emit("close-tab", ());
+            }
         })
         .manage(auto)
         .manage(sites)
@@ -834,6 +921,7 @@ pub fn run() {
             settings_set_fonts,
             projects_scan,
             term_open,
+            term_open_mac,
             term_write,
             term_resize,
             term_close,

@@ -1291,3 +1291,54 @@ button.run-chip.stopping { cursor: default; opacity: 0.5; animation: chip-fade 1
 .update-progress span { display: block; height: 100%; background: var(--red); border-radius: inherit; transition: width 0.25s linear; }
 .update-banner { margin: 0 20px 14px; }
 .dialog-icon.update { background: var(--red-wash); color: var(--red-text); }
+
+/* ---------- Mac terminal: the Mac's own shell, in tabs, filling the window ---------- */
+.page:has(> .mac-term:not([hidden])) { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 20px; }
+.page > .mac-term[hidden] { display: none; }
+.page > .mac-term:not([hidden]) { flex: 1; min-height: 0; width: 100%; max-width: none; display: flex; flex-direction: column; padding-top: 6px; }
+.mac-console { flex: 1; min-height: 260px; display: flex; flex-direction: column; }
+.mac-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.mac-shell[hidden] { display: none; }
+.mac-shell > .term { flex: 1; min-height: 0; }
+.mac-copied { position: absolute; top: 10px; right: 18px; z-index: 3; }
+
+.tabbar {
+  display: flex; align-items: center; gap: 4px; min-height: 46px; padding: 8px 10px 0 10px;
+  border-bottom: 1px solid var(--c-line); overflow-x: auto; scrollbar-width: none; flex-shrink: 0;
+}
+.tabbar::-webkit-scrollbar { display: none; }
+.tabbar-fill { flex: 1; }
+.ttab {
+  position: relative; display: inline-flex; align-items: center; height: 34px; min-width: 120px; max-width: 220px; flex-shrink: 0;
+  border-radius: 9px 9px 0 0; color: var(--c-dim); transition: background 0.12s, color 0.12s;
+}
+.ttab:hover { background: rgba(255, 255, 255, 0.04); color: var(--c-ink); }
+.ttab.on { background: var(--c-raise); color: var(--c-ink); box-shadow: 0 0 0 1px var(--c-line) inset; }
+.ttab.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--red); }
+.ttab-pick {
+  all: unset; cursor: pointer; flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 8px; height: 100%; padding: 0 4px 0 12px;
+  font-size: 12.5px; font-weight: 550;
+}
+.ttab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ttab-dot { width: 7px; height: 7px; border-radius: 50%; background: #55534c; flex-shrink: 0; }
+.ttab.open .ttab-dot { background: #3ccf7f; }
+.ttab.starting .ttab-dot { background: #f5b83d; }
+.ttab.ended .ttab-dot { background: var(--red); }
+.ttab-x {
+  all: unset; cursor: pointer; display: grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 6px;
+  font-size: 15px; line-height: 1; color: transparent; transition: color 0.12s, background 0.12s;
+}
+.ttab:hover .ttab-x, .ttab.on .ttab-x, .ttab-x:focus-visible { color: var(--c-dim); }
+.ttab-x:hover { color: var(--c-ink) !important; background: rgba(255, 255, 255, 0.08); }
+.ttab-add {
+  all: unset; cursor: pointer; display: grid; place-items: center; width: 30px; height: 30px; margin-left: 2px; border-radius: 8px;
+  color: var(--c-dim); flex-shrink: 0; transition: color 0.12s, background 0.12s;
+}
+.ttab-add:hover { color: var(--c-ink); background: rgba(255, 255, 255, 0.06); }
+.ttab-pick:focus-visible, .ttab-x:focus-visible, .ttab-add:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; border-radius: 6px; }
+.mac-badge {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; margin: 0 2px 4px 8px; border-radius: 6px; flex-shrink: 0;
+  font-size: 12px; font-weight: 600; color: var(--c-ink); background: var(--c-raise); box-shadow: 0 0 0 1px var(--c-line) inset;
+}
+.mac-badge svg { color: #6aa6ff; }
+.mac-console .term { border-radius: 0 0 16px 16px; }
