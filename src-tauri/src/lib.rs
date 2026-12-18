@@ -404,7 +404,12 @@ fn queue_start(
 }
 
 #[tauri::command]
-async fn queue_stop(queues: tauri::State<'_, Arc<queue::Queues>>, path: String) -> Result<queue::WorkerInfo, String> {
+async fn queue_stop(
+    queues: tauri::State<'_, Arc<queue::Queues>>,
+    auto: tauri::State<'_, Arc<autostart::Autostart>>,
+    path: String,
+) -> Result<queue::WorkerInfo, String> {
+    auto.new_visit_next(&path);
     let q = Arc::clone(&queues);
     blocking(move || q.stop(&path)).await
 }
@@ -480,7 +485,12 @@ fn reverb_start(
 }
 
 #[tauri::command]
-async fn reverb_stop(servers: tauri::State<'_, ReverbServers>, path: String) -> Result<queue::WorkerInfo, String> {
+async fn reverb_stop(
+    servers: tauri::State<'_, ReverbServers>,
+    auto: tauri::State<'_, Arc<autostart::Autostart>>,
+    path: String,
+) -> Result<queue::WorkerInfo, String> {
+    auto.new_visit_next(&path);
     let r = Arc::clone(&servers.0);
     blocking(move || r.stop(&path)).await
 }

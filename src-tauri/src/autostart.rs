@@ -412,8 +412,16 @@ impl Autostart {
     }
 
     pub fn stop(&self, path: &str, kind: Kind) -> Result<WorkerInfo, String> {
+        self.new_visit_next(path);
         let (q, key) = self.pool_of(kind);
         q.stop(&key(path, kind))
+    }
+
+    /// Makes the next request to `path` count as a new visit, so refreshing
+    /// the site after a stop starts its services again instead of waiting
+    /// out the idle time.
+    pub fn new_visit_next(&self, path: &str) {
+        self.last_seen.lock().unwrap().remove(path);
     }
 
     pub fn forget(&self, path: &str, kind: Kind) {

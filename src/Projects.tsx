@@ -4,29 +4,40 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { terminalLineHeight, terminalSize, uiZoom } from "./zoom";
-import { api, errorText, Project, ProjectKind, RustApp, Settings, Worker } from "./api";
-import { Folder, Refresh, Reveal } from "./icons";
+import { api, AutoKind, errorText, Project, ProjectKind, RustApp, Settings, Worker } from "./api";
+import { Folder, Refresh, Reveal, Stop } from "./icons";
 import { useRefresh } from "./useRefresh";
 import QuickOpen from "./QuickOpen";
 import ProjectView from "./ProjectView";
 import TechLogo from "./TechLogo";
 import { Globe, Search } from "./icons";
-import { AUTO_META } from "./autoServices";
+import { AUTO_META, stopAndWait } from "./autoServices";
 import { recentProjects, touchRecent } from "./recent";
 
-/** Names of what runs for a project: its Rust app server, queue worker or Horizon, Reverb, and the `<path>#<kind>` extras. */
-export function runningNames(worker: Worker | undefined, reverb: Worker | undefined, extras: Worker[], rust?: RustApp): string[] {
-  const out: string[] = [];
-  if (rust?.status === "running") out.push("App server");
-  else if (rust?.status === "building") out.push("Building");
-  if (worker?.running) out.push(worker.queue === "horizon" ? AUTO_META.horizon.name : AUTO_META.queue.name);
-  if (reverb?.running) out.push(AUTO_META.reverb.name);
+/** One thing running for a project; `kind` is set when Bauxite can stop it (the Rust app server idles out on its own). */
+export type RunningItem = { name: string; kind?: AutoKind };
+
+/** What runs for a project: its Rust app server, queue worker or Horizon, Reverb, and the `<path>#<kind>` extras. */
+export function runningItems(worker: Worker | undefined, reverb: Worker | undefined, extras: Worker[], rust?: RustApp): RunningItem[] {
+  const out: RunningItem[] = [];
+  if (rust?.status === "running") out.push({ name: "App server" });
+  else if (rust?.status === "building") out.push({ name: "Building" });
+  if (worker?.running) {
+    const kind: AutoKind = worker.queue === "horizon" ? "horizon" : "queue";
+    out.push({ name: AUTO_META[kind].name, kind });
+  }
+  if (reverb?.running) out.push({ name: AUTO_META.reverb.name, kind: "reverb" });
   for (const w of extras) {
     if (!w.running) continue;
-    const kind = w.path.slice(w.path.lastIndexOf("#") + 1) as keyof typeof AUTO_META;
-    out.push(AUTO_META[kind]?.name ?? kind);
+    const kind = w.path.slice(w.path.lastIndexOf("#") + 1) as AutoKind;
+    out.push({ name: AUTO_META[kind]?.name ?? kind, kind: AUTO_META[kind] ? kind : undefined });
   }
   return out;
+}
+
+/** Names of what runs for a project. */
+export function runningNames(worker: Worker | undefined, reverb: Worker | undefined, extras: Worker[], rust?: RustApp): string[] {
+  return runningItems(worker, reverb, extras, rust).map((i) => i.name);
 }
 
 export const KIND_LABEL: Record<ProjectKind, string> = {
@@ -222,6 +233,13 @@ export default function Projects({
               openProject(p.path);
               onShow?.();
             }}
+            onAllProjects={() => {
+              setOpenPath((p) => {
+                if (p) setFlash(p);
+                return null;
+              });
+              onShow?.();
+            }}
             onVisit={(p) => visited(p.path)}
             onClose={() => setSearching(false)}
           />,
@@ -325,7 +343,7 @@ export default function Projects({
           ) : (
             <ProjectGroups
               projects={projects}
-              running={(p) => runningNames(workers[p.path], reverbs[p.path], extrasOf(p.path), rustOf(p.path))}
+              running={(p) => runningItems(workers[p.path], reverbs[p.path], extrasOf(p.path), rustOf(p.path))}
               busy={refreshing}
               flash={flash}
               recent={recent}
@@ -351,7 +369,7 @@ function ProjectGroups({
   onVisit,
 }: {
   projects: Project[];
-  running: (p: Project) => string[];
+  running: (p: Project) => RunningItem[];
   busy: boolean;
   flash: string | null;
   recent: string[];
@@ -362,13 +380,13 @@ function ProjectGroups({
   const rank = new Map(recent.map((path, i) => [path, i]));
   // Stable sort: projects never opened keep their usual order after the recent ones.
   const byRecent = (a: { p: Project }, b: { p: Project }) => (rank.get(a.p.path) ?? recent.length) - (rank.get(b.p.path) ?? recent.length);
-  const rows = projects.map((p) => ({ p, names: running(p) })).sort(byRecent);
-  const active = rows.filter((r) => r.names.length);
-  const idle = rows.filter((r) => !r.names.length);
+  const rows = projects.map((p) => ({ p, items: running(p) })).sort(byRecent);
+  const active = rows.filter((r) => r.items.length);
+  const idle = rows.filter((r) => !r.items.length);
   const cards = (list: typeof rows) => (
     <div className={`cards ${busy ? "busy-dim" : ""}`}>
-      {list.map(({ p, names }) => (
-        <ProjectCard key={p.path} p={p} names={names} flash={flash === p.path} onOpen={() => onOpen(p.path)} onVisit={() => onVisit(p.path)} />
+      {list.map(({ p, items }) => (
+        <ProjectCard key={p.path} p={p} items={items} flash={flash === p.path} onOpen={() => onOpen(p.path)} onVisit={() => onVisit(p.path)} />
       ))}
     </div>
   );
@@ -393,19 +411,35 @@ function ProjectGroups({
 
 function ProjectCard({
   p,
-  names,
+  items,
   flash,
   onOpen,
   onVisit,
 }: {
   p: Project;
-  names: string[];
+  items: RunningItem[];
   flash: boolean;
   onOpen: () => void;
   onVisit: () => void;
 }) {
-  const active = names.length > 0;
-  const shown = names.slice(0, 3);
+  const names = items.map((i) => i.name);
+  const active = items.length > 0;
+  const shown = items.slice(0, 3);
+  const stoppable = items.filter((i) => i.kind).map((i) => i.kind!);
+  // Services being stopped from this card, and the last stop that failed.
+  const [stopping, setStopping] = useState<Set<AutoKind>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const stop = async (kinds: AutoKind[]) => {
+    kinds = kinds.filter((k) => !stopping.has(k));
+    if (!kinds.length) return;
+    setError(null);
+    setStopping((s) => new Set([...s, ...kinds]));
+    const results = await Promise.allSettled(kinds.map((k) => stopAndWait(() => api.autostartStop(p.path, k))));
+    setStopping((s) => new Set([...s].filter((k) => !kinds.includes(k))));
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) setError(errorText(failed.reason));
+  };
+  const stoppingAll = stoppable.length > 0 && stoppable.every((k) => stopping.has(k));
   return (
     <div
       data-path={p.path}
@@ -414,6 +448,7 @@ function ProjectCard({
       className={`card ${active ? "active" : ""} ${flash ? "flash" : ""}`}
       onClick={onOpen}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onOpen();
@@ -431,15 +466,44 @@ function ProjectCard({
           {p.host ? <span className="card-host">{p.host}</span> : <span className="card-host bad">no site name</span>}
         </div>
         {active && (
-          <div className="card-running" title={`${names.join(", ")} running`}>
-            {shown.map((n) => (
-              <span key={n} className="run-chip">{n}</span>
-            ))}
-            {names.length > shown.length && <span className="run-chip more">+{names.length - shown.length}</span>}
+          <div className="card-running" onClick={(e) => e.stopPropagation()}>
+            {shown.map((i) =>
+              i.kind ? (
+                <button
+                  key={i.name}
+                  className={`run-chip stoppable ${stopping.has(i.kind) ? "stopping" : ""}`}
+                  title={stopping.has(i.kind) ? `Stopping ${i.name}…` : `Stop ${i.name}`}
+                  disabled={stopping.has(i.kind)}
+                  onClick={() => stop([i.kind!])}
+                >
+                  {i.name}
+                  <span className="x" aria-hidden>×</span>
+                </button>
+              ) : (
+                <span key={i.name} className="run-chip" title={`${i.name} running`}>{i.name}</span>
+              ),
+            )}
+            {items.length > shown.length && (
+              <span className="run-chip more" title={`${names.slice(shown.length).join(", ")} running`}>
+                +{items.length - shown.length}
+              </span>
+            )}
           </div>
         )}
+        {error && <div className="card-error" title={error}>{error}</div>}
       </div>
       <div className="card-actions" onClick={(e) => e.stopPropagation()}>
+        {stoppable.length > 0 && (
+          <button
+            className="btn ghost icon stop-all"
+            title={stoppingAll ? "Stopping…" : `Stop ${stoppable.length > 1 ? "all: " : ""}${items.filter((i) => i.kind).map((i) => i.name).join(", ")}`}
+            aria-busy={stoppingAll}
+            disabled={stoppingAll}
+            onClick={() => stop(stoppable)}
+          >
+            <Stop />
+          </button>
+        )}
         <button
           className="btn ghost icon"
           title={p.host ? `Open https://${p.host}` : "Rename the folder to lowercase to serve it"}

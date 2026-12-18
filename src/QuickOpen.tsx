@@ -2,16 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Project } from "./api";
 import { fuzzy, marks } from "./fuzzy";
-import { Folder } from "./icons";
+import { ChevronRight, Folder } from "./icons";
 
 /** ⌘P palette: fuzzy-search the projects by name and host.
  *  Enter (or a click) opens the project, ⇧Enter opens its site in the browser,
- *  ⌘Enter shows its folder in Finder. */
+ *  ⌘Enter shows its folder in Finder. The first row, picked by default,
+ *  goes to the list of all projects. */
 export default function QuickOpen({
   projects,
   recent,
   kindLabel,
   onPick,
+  onAllProjects,
   onVisit,
   onClose,
 }: {
@@ -20,6 +22,8 @@ export default function QuickOpen({
   recent: string[];
   kindLabel: (p: Project) => string;
   onPick: (p: Project) => void;
+  /** The "Go to all projects" row: shows the projects list. */
+  onAllProjects: () => void;
   /** Its site was opened in the browser (⇧Enter). */
   onVisit: (p: Project) => void;
   onClose: () => void;
@@ -54,6 +58,17 @@ export default function QuickOpen({
       .slice(0, 50);
   }, [q, ordered]);
 
+  // The "Go to all projects" row leads the list until the search stops matching it.
+  const NAV_LABEL = "Go to all projects";
+  const navHits = useMemo(() => {
+    if (!q.trim()) return [] as number[];
+    const m = fuzzy(q, NAV_LABEL);
+    return m ? m.hits : null;
+  }, [q]);
+  const showNav = navHits !== null;
+  const offset = showNav ? 1 : 0;
+  const total = results.length + offset;
+
   useEffect(() => setSel(0), [q]);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
@@ -62,6 +77,11 @@ export default function QuickOpen({
   type Action = "open" | "browser" | "finder";
   const actionFor = (e: { metaKey: boolean; shiftKey: boolean }): Action =>
     e.metaKey ? "finder" : e.shiftKey ? "browser" : "open";
+
+  const goAll = () => {
+    onAllProjects();
+    onClose();
+  };
 
   const choose = (p: Project | undefined, action: Action) => {
     if (!p) return;
@@ -78,13 +98,14 @@ export default function QuickOpen({
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
       e.preventDefault();
-      setSel((s) => Math.min(s + 1, results.length - 1));
+      setSel((s) => Math.min(s + 1, total - 1));
     } else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) {
       e.preventDefault();
       setSel((s) => Math.max(s - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      choose(results[sel]?.p, actionFor(e));
+      if (showNav && sel === 0) goAll();
+      else choose(results[sel - offset]?.p, actionFor(e));
     } else if (e.key === "Escape") {
       e.preventDefault();
       onClose();
@@ -106,13 +127,33 @@ export default function QuickOpen({
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
-          aria-activedescendant={results[sel] ? `pal-${sel}` : undefined}
+          aria-activedescendant={sel < total ? `pal-${sel}` : undefined}
         />
         <div className="palette-list" id="palette-list" role="listbox" ref={list}>
+          {showNav && (
+            <div
+              id="pal-0"
+              data-i={0}
+              role="option"
+              aria-selected={sel === 0}
+              className={`palette-item palette-nav ${sel === 0 ? "sel" : ""}`}
+              onMouseMove={() => setSel(0)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                goAll();
+              }}
+            >
+              <ChevronRight />
+              <span className="palette-name">
+                {marks(NAV_LABEL, navHits).map((m, j) => (m.hit ? <mark key={j}>{m.s}</mark> : <span key={j}>{m.s}</span>))}
+              </span>
+              <span className="palette-hint">{projects.length} projects</span>
+            </div>
+          )}
           {results.length === 0 ? (
-            <p className="palette-empty">No project matches “{q}”.</p>
+            !showNav && <p className="palette-empty">No project matches “{q}”.</p>
           ) : (
-            results.map(({ p, hits }, i) => (
+            results.map(({ p, hits }, j) => { const i = j + offset; return (
               <div
                 key={p.path}
                 id={`pal-${i}`}
@@ -133,7 +174,7 @@ export default function QuickOpen({
                 <span className={`kind k-${p.kind}`}>{kindLabel(p)}</span>
                 <span className="palette-host">{p.host ?? ""}</span>
               </div>
-            ))
+            ); })
           )}
         </div>
         <div className="palette-foot">
