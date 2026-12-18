@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, Distro, Entry, errorText, Machine, OrbStatus, Settings } from "./api";
-import { Activity, Folder, Gear, Mark, Plus, Refresh, Server, TerminalIcon, Trash } from "./icons";
+import { Activity, Folder, Gear, Mark, Plus, Refresh, Server, SidebarIcon, TerminalIcon, Trash } from "./icons";
 import MacTerminal from "./MacTerminal";
 import ConfirmDelete from "./ConfirmDelete";
 import PasswordField, { DEFAULT_DB_PASSWORD, validPassword } from "./PasswordField";
@@ -14,6 +14,7 @@ import EnvToasts from "./EnvToasts";
 import { UpdateCard, useAppUpdate } from "./updates";
 import ServicesPage from "./ServicesPage";
 import { applyZoom, terminalLineHeight, terminalSize, uiZoom } from "./zoom";
+import { useTheme } from "./theme";
 import "./App.css";
 
 type Page = "machines" | "projects" | "services" | "terminal";
@@ -42,7 +43,7 @@ export default function App() {
 
   useEffect(() => {
     refresh();
-    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false }));
+    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, navLayout: "side", theme: "system" }));
   }, [refresh]);
 
   // While OrbStack is missing, keep checking so the screen moves on once it's installed.
@@ -53,6 +54,8 @@ export default function App() {
   }, [status, refresh]);
 
   const ready = !!status?.installed && status.running;
+
+  useTheme(settings?.theme);
 
   // The interface text size zooms the whole window.
   const zoom = uiZoom(settings);
@@ -133,13 +136,31 @@ export default function App() {
     if (p === "machines") setManaging(null);
   };
 
+  // The menu as a bar across the top (Settings → Appearance); hiding only applies to the sidebar.
+  const top = settings?.navLayout === "top";
+  const side = useSidebar(!top);
+
   return (
-    <div className="shell">
-      <aside className="sidebar">
+    <div className={`shell ${top ? "nav-top" : ""} ${side.collapsed ? "side-collapsed" : ""} ${side.peek ? "side-peek" : ""}`}>
+      {side.collapsed && <div className="side-hotzone" onMouseEnter={side.show} aria-hidden="true" />}
+      <aside
+        className="sidebar"
+        onMouseEnter={side.show}
+        onMouseLeave={side.hide}
+        {...(top ? { "data-tauri-drag-region": true } : {})}
+      >
         <div className="drag" data-tauri-drag-region />
         <div className="brand" data-tauri-drag-region>
           <Mark />
           <span>Bauxite</span>
+          {!top && <button
+            className="side-toggle"
+            onClick={side.toggle}
+            title={side.collapsed ? "Keep the sidebar open (⌘\\)" : "Hide the sidebar (⌘\\)"}
+            aria-label={side.collapsed ? "Keep the sidebar open" : "Hide the sidebar"}
+          >
+            <SidebarIcon size={17} />
+          </button>}
         </div>
         <nav className="nav">
           <button
@@ -203,7 +224,13 @@ export default function App() {
       </aside>
 
       <main className="main">
-        <div className="drag" data-tauri-drag-region />
+        <div className="drag" data-tauri-drag-region>
+          {side.collapsed && (
+            <button className="side-toggle side-open" onClick={side.toggle} title="Show the sidebar (⌘\)" aria-label="Show the sidebar">
+              <SidebarIcon size={17} />
+            </button>
+          )}
+        </div>
         <div className="page">
           {settingsOpen && <SettingsPage settings={settings} onSettings={setSettings} />}
           {termVisited && (
@@ -880,4 +907,53 @@ function CreateMachine({
       </div>
     </div>
   );
+}
+
+const SIDEBAR_KEY = "bauxite.sidebarCollapsed";
+
+/**
+ * The sidebar can be hidden (button or ⌘\); while hidden, touching the window's
+ * left edge slides it in over the page, and it slides away when the mouse leaves.
+ */
+function useSidebar(enabled: boolean) {
+  const [hidden, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
+  const collapsed = enabled && hidden;
+  const [peek, setPeek] = useState(false);
+  const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_KEY, hidden ? "1" : "0");
+  }, [hidden]);
+
+  const toggle = useCallback(() => {
+    clearTimeout(leave.current);
+    setPeek(false);
+    setCollapsed((c) => !c);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (enabled && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key === "\\") {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggle, enabled]);
+
+  const show = useCallback(() => {
+    clearTimeout(leave.current);
+    if (collapsed) setPeek(true);
+  }, [collapsed]);
+
+  // Closes the moment the mouse leaves.
+  const hide = useCallback(() => {
+    clearTimeout(leave.current);
+    setPeek(false);
+  }, []);
+
+  useEffect(() => () => clearTimeout(leave.current), []);
+
+  return { collapsed, peek: collapsed && peek, toggle, show, hide };
 }

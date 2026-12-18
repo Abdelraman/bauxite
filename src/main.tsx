@@ -2,6 +2,9 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
 import App from "./App";
+import { applyStoredTheme } from "./theme";
+
+applyStoredTheme();
 
 async function start() {
   // Outside Tauri (plain browser, dev only): fake the backend for UI work.

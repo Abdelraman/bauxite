@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, AUTOSTART_IDLE_MIN, errorText, Settings, TERMINAL_FONT, TERMINAL_LINE_HEIGHT, UI_FONT } from "./api";
-import { Minus, Plus } from "./icons";
+import { api, AUTOSTART_IDLE_MIN, errorText, NavLayout, Settings, Theme, TERMINAL_FONT, TERMINAL_LINE_HEIGHT, UI_FONT } from "./api";
+import { Minus, Monitor, Moon, Plus, SidebarIcon, Sun, TopbarIcon } from "./icons";
 import SitesCard from "./SitesCard";
 import { terminalLineHeight, terminalSize, uiSize, uiZoom } from "./zoom";
 import { UpdatesSettings, useAppUpdate } from "./updates";
@@ -92,6 +92,32 @@ export default function SettingsPage({
     }
   };
 
+  const setNavLayout = async (layout: NavLayout) => {
+    const before = settings.navLayout;
+    if (layout === before) return;
+    onSettings({ ...settings, navLayout: layout });
+    try {
+      onSettings(await api.setNavLayout(layout));
+      flashSaved();
+    } catch (e) {
+      onSettings({ ...settings, navLayout: before });
+      setError(`Couldn't save: ${errorText(e)}`);
+    }
+  };
+
+  const setTheme = async (theme: Theme) => {
+    const before = settings.theme;
+    if (theme === before) return;
+    onSettings({ ...settings, theme });
+    try {
+      onSettings(await api.setTheme(theme));
+      flashSaved();
+    } catch (e) {
+      onSettings({ ...settings, theme: before });
+      setError(`Couldn't save: ${errorText(e)}`);
+    }
+  };
+
   // The page is zoomed by the interface size; undo that so the terminal preview shows its real size.
   const termPx = term / uiZoom(settings);
 
@@ -156,6 +182,55 @@ export default function SettingsPage({
       <h3 className="list-title">Appearance</h3>
       <div className="setting-card">
         <div className="setting">
+          <div className="setting-text">
+            <div className="setting-name">Theme</div>
+            <p className="setting-sub">Light or dark, or follow your Mac's appearance.</p>
+          </div>
+          <div className="seg layout-seg" role="radiogroup" aria-label="Theme">
+            {(
+              [
+                ["system", "System", <Monitor key="m" size={15} />],
+                ["light", "Light", <Sun key="s" size={15} />],
+                ["dark", "Dark", <Moon key="d" size={15} />],
+              ] as const
+            ).map(([value, label, icon]) => (
+              <button
+                key={value}
+                role="radio"
+                aria-checked={settings.theme === value}
+                className={settings.theme === value ? "on" : ""}
+                onClick={() => setTheme(value)}
+              >
+                {icon} {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="setting setting-split">
+          <div className="setting-text">
+            <div className="setting-name">Menu</div>
+            <p className="setting-sub">A sidebar on the left, or a bar across the top of the window.</p>
+          </div>
+          <div className="seg layout-seg" role="radiogroup" aria-label="Menu layout">
+            {(
+              [
+                ["side", "Sidebar", <SidebarIcon key="s" size={15} />],
+                ["top", "Top bar", <TopbarIcon key="t" size={15} />],
+              ] as const
+            ).map(([value, label, icon]) => (
+              <button
+                key={value}
+                role="radio"
+                aria-checked={settings.navLayout === value}
+                className={settings.navLayout === value ? "on" : ""}
+                onClick={() => setNavLayout(value)}
+              >
+                {icon} {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="setting setting-split">
           <div className="setting-text">
             <div className="setting-name">Interface text size</div>
             <p className="setting-sub">Scales everything in the window: text, buttons and spacing.</p>

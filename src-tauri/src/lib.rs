@@ -818,6 +818,24 @@ fn settings_set_auto_update(app: AppHandle, on: bool) -> Result<Settings, String
     Ok(s)
 }
 
+#[tauri::command]
+fn settings_set_nav_layout(app: AppHandle, layout: String) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.nav_layout = settings::check_nav_layout(&layout)?;
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+#[tauri::command]
+fn settings_set_theme(app: AppHandle, theme: String) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.theme = settings::check_theme(&theme)?;
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
 // ---- Bauxite updates ----
 
 #[tauri::command]
@@ -953,6 +971,8 @@ pub fn run() {
             settings_set_service_disabled,
             settings_set_auto_config_cache,
             settings_set_auto_update,
+            settings_set_nav_layout,
+            settings_set_theme,
             update_status,
             update_check,
             update_install,

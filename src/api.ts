@@ -77,6 +77,8 @@ export const api = {
   setAutoServices: (on: boolean) => invoke<Settings>("settings_set_auto_services", { on }),
   setAutoConfigCache: (on: boolean) => invoke<Settings>("settings_set_auto_config_cache", { on }),
   setAutoUpdate: (on: boolean) => invoke<Settings>("settings_set_auto_update", { on }),
+  setNavLayout: (layout: NavLayout) => invoke<Settings>("settings_set_nav_layout", { layout }),
+  setTheme: (theme: Theme) => invoke<Settings>("settings_set_theme", { theme }),
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   updateCheck: () => invoke<UpdateStatus>("update_check"),
   updateInstall: () => invoke<void>("update_install"),
@@ -124,6 +126,12 @@ export type UpdateStatus = {
 };
 
 /** What a restart would stop. */
+/** Where the app menu sits. */
+export type NavLayout = "side" | "top";
+
+/** The app's colours: follow macOS, or always light or dark. */
+export type Theme = "system" | "light" | "dark";
+
 export type RestartImpact = { terminals: number; services: number };
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -169,6 +177,10 @@ export type Settings = {
   sitesEnabled: boolean;
   /** Download new Bauxite versions in the background. */
   autoUpdate: boolean;
+  /** The app's menu: a sidebar on the left, or a bar across the top. */
+  navLayout: NavLayout;
+  /** Colours: follow macOS, or always light or dark. */
+  theme: Theme;
 };
 
 /** The `env-cache` event: `.env` changed, so `config:cache` ran in the machine. */
