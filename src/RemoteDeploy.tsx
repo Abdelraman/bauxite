@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorText, Project } from "./api";
 import { Check, Pencil, Restart, Rocket, Stop } from "./icons";
 import { DeployEvent, remoteApi, RemoteServer, StepState, unknownHostKey } from "./remoteApi";
+import RemoteGitAccess from "./RemoteGitAccess";
 import { useLogTerm } from "./useLogTerm";
 
 /** Production-looking servers ask before deploying. */
@@ -166,6 +167,7 @@ function DeployRunner({
           )}
         </div>
         {error && <div className="banner error">{error}</div>}
+        {steps.some((c) => /\bgit\b/.test(c)) && <RemoteGitAccess project={project} server={server} onHostKey={onHostKey} />}
       </aside>
 
       <div className="console log-console">

@@ -1613,6 +1613,63 @@ button.run-chip.stopping { cursor: default; opacity: 0.5; animation: chip-fade 1
 .deploy-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; min-height: 34px; }
 .deploy-ok { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-weight: 600; }
 .deploy-bad { color: var(--red-text); font-weight: 600; }
+/* deploy: git access */
+.ga { display: grid; gap: 9px; padding-top: 14px; margin-top: auto; border-top: 1px solid var(--line); font-size: 12.5px; }
+.ga-head { display: flex; align-items: center; gap: 7px; color: var(--muted); }
+.ga-head h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 650; color: var(--ink); }
+.ga-refresh { width: 26px; height: 26px; }
+.ga-refresh .spinner { width: 12px; height: 12px; }
+.ga-status { display: flex; align-items: baseline; gap: 8px; margin: 0; line-height: 1.45; font-weight: 550; }
+.ga-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+.ga-status.ok { color: var(--green); }
+.ga-status.ok .ga-dot { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent); }
+.ga-status.warn { color: var(--ink); }
+.ga-status.warn .ga-dot { background: #e09b0b; box-shadow: 0 0 0 3px color-mix(in srgb, #e09b0b 20%, transparent); }
+.ga-status.bad { color: var(--red-text); }
+.ga-status.bad .ga-dot { background: var(--red); }
+.ga-remote { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 15px; }
+.ga-note { margin: 0; color: var(--muted); line-height: 1.5; }
+.ga-note code { font-size: 11.5px; color: var(--ink); }
+.ga-done { display: grid; gap: 8px; }
+
+.ga-steps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; }
+.ga-step { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 5px 0 10px; }
+.ga-step:not(:last-child)::before {
+  content: ""; position: absolute; left: 11px; top: 32px; bottom: -2px; width: 2px; border-radius: 2px; background: var(--line);
+}
+.ga-step.ok:not(:last-child)::before { background: color-mix(in srgb, var(--green) 45%, var(--line)); }
+.ga-step .step-mark { position: relative; z-index: 1; }
+.ga-step.ok .step-mark { background: var(--green); border-color: var(--green); color: #fff; }
+.ga-step.now .step-mark { border-color: var(--ink); color: var(--ink); }
+.ga-step.pending { opacity: 0.55; }
+.ga-step-body { display: grid; gap: 7px; justify-items: start; min-width: 0; padding-top: 3px; }
+.ga-step-title { font-weight: 600; color: var(--ink); line-height: 1.35; }
+.ga-step-sub { color: var(--muted); line-height: 1.5; font-size: 12px; }
+.ga-step-sub code { font-size: 11.5px; word-break: break-all; }
+.ga-step .btn .spinner { width: 12px; height: 12px; }
+
+.ga-key {
+  justify-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px;
+  padding: 6px 6px 6px 10px; border-radius: 8px; border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+}
+.ga-key-text { font-size: 11px; line-height: 1.5; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
+.ga-copy { transition: background 0.15s, color 0.15s, border-color 0.15s; }
+.ga-copy.done { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+.ga-error { margin: 0; font-size: 12.5px; line-height: 1.5; }
+.ga-detail {
+  margin: 0; padding: 8px 10px; border-radius: 8px; font: 11px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 4%, transparent); white-space: pre-wrap; word-break: break-word;
+}
+.ga-change {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; align-items: baseline; font-size: 12.5px;
+  padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.ga-change code { word-break: break-all; }
+.ga-from { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.ga-to { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .ga-copy { transition: none; } }
+
 .log-console { min-height: 260px; display: flex; flex-direction: column; }
 .log-console > .term { flex: 1; min-height: 0; }
 

@@ -538,6 +538,27 @@ async fn remote_detect_os(app: AppHandle, remotes: RemotesState<'_>, path: Strin
     remote::config::set_os(&config_dir(&app)?, &project, &id, os)
 }
 
+/// Whether `git` in the server's project folder reaches `origin` without a token.
+#[tauri::command]
+async fn remote_git_access(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<remote::git::GitAccess, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.git_access(&s).await
+}
+
+/// Makes a deploy key on the server (the private key stays there).
+#[tauri::command]
+async fn remote_git_create_key(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<remote::git::GitAccess, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.git_create_key(&s).await
+}
+
+/// Checks the deploy key against the repository, then switches `origin` to SSH.
+#[tauri::command]
+async fn remote_git_connect(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<remote::git::GitAccess, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.git_connect(&s).await
+}
+
 #[tauri::command]
 fn remote_trust_host(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, fingerprint: String) -> Result<(), String> {
     let (_, s) = remote_server(&app, &path, &id)?;
@@ -1252,6 +1273,9 @@ pub fn run() {
             remote_test,
             remote_detect_os,
             remote_trust_host,
+            remote_git_access,
+            remote_git_create_key,
+            remote_git_connect,
             remote_disconnect,
             remote_shell_open,
             remote_history,

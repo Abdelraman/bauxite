@@ -48,7 +48,7 @@ pub enum Ended {
 }
 
 /// Runs `cmd` (on a PTY when `pty`, so stopping hangs it up), streaming output until it ends or `stop` fires.
-async fn exec_stream(
+pub(super) async fn exec_stream(
     conn: &Conn,
     cmd: &str,
     pty: bool,

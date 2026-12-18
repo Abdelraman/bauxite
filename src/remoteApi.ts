@@ -44,6 +44,24 @@ export type Transfer = {
   error: string | null;
 };
 
+export type GitAccessState =
+  | "ok" | "needs-token" | "denied" | "host-key" | "not-found"
+  | "no-folder" | "no-repo" | "no-remote" | "timeout" | "error";
+export type RepoRemote = {
+  url: string;
+  host: string;
+  path: string;
+  scheme: "https" | "ssh";
+  port: number | null;
+  provider: "github" | "gitlab" | "bitbucket" | "other";
+  sshUrl: string;
+  keysUrl: string | null;
+  tokenInUrl: boolean;
+};
+export type DeployKey = { path: string; publicKey: string; inUse: boolean };
+/** Whether git on the server reaches origin without a token. */
+export type GitAccess = { access: GitAccessState; detail: string; remote: RepoRemote | null; key: DeployKey | null };
+
 export type StepState = "running" | "ok" | "failed" | "stopped";
 export type DeployEvent =
   | { kind: "step"; serverId: string; index: number; state: StepState; code: number | null }
@@ -89,6 +107,10 @@ export const remoteApi = {
   upload: (path: string, id: string, paths: string[], dir: string, transferId: string) =>
     invoke<void>("sftp_upload", { path, id, paths, dir, transferId }),
   cancelTransfer: (transferId: string) => invoke<void>("sftp_cancel", { transferId }),
+
+  gitAccess: (path: string, id: string) => invoke<GitAccess>("remote_git_access", { path, id }),
+  gitCreateKey: (path: string, id: string) => invoke<GitAccess>("remote_git_create_key", { path, id }),
+  gitConnect: (path: string, id: string) => invoke<GitAccess>("remote_git_connect", { path, id }),
 
   deploy: (path: string, id: string, from: number) => invoke<void>("remote_deploy", { path, id, from }),
   deployStop: (id: string) => invoke<void>("remote_deploy_stop", { id }),

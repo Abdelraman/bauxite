@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod config;
 pub mod conn;
+pub mod git;
 pub mod history;
 pub mod sftp;
 pub mod shell;

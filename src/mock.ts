@@ -206,6 +206,14 @@ const mockStats = () => {
   };
 };
 
+let gitStage = q.has("gitok") ? 2 : 0;
+const gitMock = () => {
+  const https = { url: "https://github.com/acme/shop.git", host: "github.com", path: "acme/shop", scheme: "https", port: null, provider: "github", sshUrl: "git@github.com:acme/shop.git", keysUrl: "https://github.com/acme/shop/settings/keys/new", tokenInUrl: false };
+  const key = { path: "~/.ssh/bauxite_github.com_acme_shop", publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3xq9Vb7mJm2Yt0uQ8b0aJr6ZpH1w9sYcVt4n2LkR7e bauxite-deploy forge@203.0.113.24 acme/shop", inUse: gitStage === 2 };
+  if (gitStage === 2) return { access: "ok", detail: "", remote: { ...https, url: https.sshUrl, scheme: "ssh" }, key };
+  return { access: "needs-token", detail: "fatal: could not read Username for 'https://github.com': terminal prompts disabled", remote: https, key: gitStage ? key : null };
+};
+
 let remoteServers: any[] = q.has("noremote") ? [] : [
   { id: "srv-1", label: "Production", color: "red", host: "203.0.113.24", port: 22, user: "forge", auth: "agent", keyPath: null, remotePath: "/home/forge/shop", deploySteps: ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", "php artisan queue:restart"], logFile: "storage/logs/laravel.log", os: { id: "ubuntu", idLike: "debian", name: "Ubuntu", version: "24.04", pretty: "Ubuntu 24.04.1 LTS" } },
   { id: "srv-2", label: "Staging", color: "amber", host: "staging.shop.example", port: 2222, user: "deploy", auth: "key", keyPath: "~/.ssh/staging", remotePath: "/var/www/shop", deploySteps: [], logFile: "", os: { id: "almalinux", idLike: "rhel centos fedora", name: "AlmaLinux", version: "9.4", pretty: "AlmaLinux 9.4 (Seafoam Ocelot)" } },
@@ -320,6 +328,10 @@ export function installMocks() {
         case "remote_test": await sleep(700); return { system: "Linux 6.8.0-49-generic", folderOk: true, folder: "/home/forge/shop" };
         case "remote_detect_os": return remoteServers;
         case "remote_trust_host": case "remote_disconnect": return null;
+        // Git access: HTTPS needing a token → key made → connected (?gitok: already fine).
+        case "remote_git_access": await sleep(600); return gitMock();
+        case "remote_git_create_key": await sleep(900); gitStage = Math.max(gitStage, 1); return gitMock();
+        case "remote_git_connect": await sleep(1400); gitStage = 2; return gitMock();
         case "remote_shell_open": {
           await sleep(400);
           const id = 900 + Math.floor(Math.random() * 99);
