@@ -473,13 +473,13 @@ async fn reverb_start(
     let (q, auto) = (Arc::clone(&servers.0), Arc::clone(&auto));
     // Off the main thread: picking the port asks the machine.
     blocking(move || {
-        let port = auto.reverb_port(&app, &machine, &path)?;
+        let port = auto.reverb_port(&machine, &path)?;
         let (a, b) = (app.clone(), app.clone());
         q.spawn(
             &machine,
             &path,
             &orb::machine_path(&dir),
-            queue::Spawn::artisan(reverb::start_args(port), Some(port.to_string())),
+            queue::Spawn::artisan(reverb::start_args(), Some(port.to_string())),
             move |l| {
                 let _ = a.emit("reverb-log", l);
             },

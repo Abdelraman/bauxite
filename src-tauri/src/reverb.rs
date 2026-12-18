@@ -82,68 +82,25 @@ pub fn config(dir: &Path) -> ReverbConfig {
     }
 }
 
-/// The `reverb:start` arguments: the port (so a port just moved in `.env`
-/// applies before `config:cache` catches up), and debug output, so
-/// connections and messages show in the log.
-pub fn start_args(port: u16) -> Vec<String> {
-    vec!["reverb:start".into(), format!("--port={port}"), "--debug".into()]
+/// The `reverb:start` arguments: debug output, so connections and messages show in the log.
+pub fn start_args() -> Vec<String> {
+    vec!["reverb:start".into(), "--debug".into()]
 }
 
-/// The port to start on: `REVERB_SERVER_PORT` (or 8080) when it's free,
-/// otherwise the next one up that isn't in `taken` (ports of Bauxite's other
-/// running Reverb servers) or `bound` (in use in the machine). The second
-/// value is true when that's a new port, to be written to `.env`.
-pub fn pick_port(dir: &Path, taken: &[u16], bound: &[u16]) -> Result<(u16, bool), String> {
-    let want = config(dir).server_port;
-    let busy = |p: u16| taken.contains(&p) || bound.contains(&p);
-    if !busy(want) {
-        return Ok((want, false));
+/// The port Reverb listens on (`REVERB_SERVER_PORT`, or 8080), or why it
+/// can't start: another of Bauxite's Reverb servers holds it (`taken`, as
+/// port and project name) or something else listens on it in the machine
+/// (`bound`). The port is never moved: clients have it built in (Echo's
+/// `VITE_REVERB_PORT`), so moving it would mean a rebuild.
+pub fn check_port(dir: &Path, taken: &[(u16, String)], bound: &[u16]) -> Result<u16, String> {
+    let port = config(dir).server_port;
+    if let Some((_, name)) = taken.iter().find(|(p, _)| *p == port) {
+        return Err(format!("Port {port} is in use by {name}'s Reverb. Stop it first, or give this project another REVERB_SERVER_PORT in .env"));
     }
-    (want.saturating_add(1)..=want.saturating_add(200))
-        .find(|p| !busy(*p))
-        .map(|p| (p, true))
-        .ok_or_else(|| format!("Port {want} and the 200 after it are in use in the machine"))
-}
-
-/// Moves the server to `port` in `.env`: sets `REVERB_SERVER_PORT`, and
-/// `REVERB_PORT` too when clients connect straight to the server (it's unset
-/// or was the old server port), so `VITE_REVERB_PORT=${REVERB_PORT}` follows.
-pub fn write_port(dir: &Path, port: u16) -> Result<(), String> {
-    let file = dir.join(".env");
-    let text = fs::read_to_string(&file).map_err(|e| format!("Couldn't read .env: {e}"))?;
-    fs::write(&file, with_port(&text, port)).map_err(|e| format!("Couldn't write .env: {e}"))
-}
-
-fn with_port(text: &str, port: u16) -> String {
-    let c = config_from_env(&parse_env(text), true);
-    let old = c.server_port.to_string();
-    let client_follows = c.port.as_deref().is_none_or(|p| p == old);
-    let mut keys = vec!["REVERB_SERVER_PORT"];
-    if client_follows {
-        keys.push("REVERB_PORT");
+    if bound.contains(&port) {
+        return Err(format!("Port {port} (REVERB_SERVER_PORT) is already in use in the machine"));
     }
-    let mut set = vec![false; keys.len()];
-    let mut out: Vec<String> = text
-        .lines()
-        .map(|line| {
-            let body = line.trim_start().strip_prefix("export ").unwrap_or(line.trim_start());
-            let key = body.split_once('=').map(|(k, _)| k.trim());
-            match keys.iter().position(|k| Some(*k) == key) {
-                Some(i) => {
-                    set[i] = true;
-                    let prefix = &line[..line.len() - body.len()];
-                    format!("{prefix}{}={port}", keys[i])
-                }
-                None => line.to_string(),
-            }
-        })
-        .collect();
-    for (i, k) in keys.iter().enumerate() {
-        if !set[i] {
-            out.push(format!("{k}={port}"));
-        }
-    }
-    out.join("\n") + "\n"
+    Ok(port)
 }
 
 #[cfg(test)]
@@ -168,27 +125,13 @@ mod tests {
     }
 
     #[test]
-    fn moves_the_port() {
-        // Clients connect straight to the server: both move; comments and other lines stay.
-        let env = "APP_NAME=x\n#REVERB_SERVER_PORT=1\nREVERB_SERVER_PORT=8080\nREVERB_PORT=\"8080\"\nVITE_REVERB_PORT=\"${REVERB_PORT}\"\n";
-        assert_eq!(
-            with_port(env, 8081),
-            "APP_NAME=x\n#REVERB_SERVER_PORT=1\nREVERB_SERVER_PORT=8081\nREVERB_PORT=8081\nVITE_REVERB_PORT=\"${REVERB_PORT}\"\n"
-        );
-        // Clients go through a proxy on 443: only the server moves.
-        assert_eq!(with_port("REVERB_PORT=443\nREVERB_SERVER_PORT=8080\n", 8081), "REVERB_PORT=443\nREVERB_SERVER_PORT=8081\n");
-        // Neither set (8080 by default): both added.
-        assert_eq!(with_port("A=1", 8081), "A=1\nREVERB_SERVER_PORT=8081\nREVERB_PORT=8081\n");
-        assert_eq!(with_port("export REVERB_SERVER_PORT=8080\nREVERB_PORT=8080\n", 8082), "export REVERB_SERVER_PORT=8082\nREVERB_PORT=8082\n");
-    }
-
-    #[test]
-    fn picks_a_free_port() {
+    fn checks_the_port() {
         let d = std::env::temp_dir().join(format!("bauxite-reverb-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join(".env"), "REVERB_SERVER_PORT=6001\n").unwrap();
-        assert_eq!(pick_port(&d, &[], &[]), Ok((6001, false)));
-        assert_eq!(pick_port(&d, &[6002], &[6001, 6003]), Ok((6004, true)));
+        assert_eq!(check_port(&d, &[(8080, "dine".into())], &[8080]), Ok(6001));
+        assert!(check_port(&d, &[(6001, "dine".into())], &[]).unwrap_err().contains("dine's Reverb"));
+        assert!(check_port(&d, &[], &[6001]).unwrap_err().contains("6001"));
         fs::remove_dir_all(&d).unwrap();
     }
 

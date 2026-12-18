@@ -209,9 +209,9 @@ fn spawn_spec(kind: Kind, auto: bool, port: u16, dir: &Path) -> Spawn {
         s
     };
     match kind {
-        // The label carries the port, so the next Reverb picks another one.
+        // The label carries the port, so a Reverb on the same port can name this project.
         Kind::Reverb => {
-            let mut s = Spawn::artisan(reverb::start_args(port), Some(port.to_string()));
+            let mut s = Spawn::artisan(reverb::start_args(), Some(port.to_string()));
             s.auto = auto;
             s
         }
@@ -375,7 +375,7 @@ impl Autostart {
             Pool::Extras => ("autostart-log", "autostart-worker"),
         };
         let port = match kind {
-            Kind::Reverb => self.reverb_port(app, machine, path)?,
+            Kind::Reverb => self.reverb_port(machine, path)?,
             Kind::Octane => {
                 let taken: Vec<u16> = self
                     .extras
@@ -413,39 +413,20 @@ impl Autostart {
         })
     }
 
-    /// The port Reverb starts on in `path`. When `REVERB_SERVER_PORT` is taken
-    /// (often by another project's Reverb on the default 8080), moves it to the
-    /// next free one in `.env` and refreshes the cached config, so the app
-    /// broadcasts to the new port too. `reverb:start` gets the port as an
-    /// argument, so it doesn't wait for `config:cache`.
-    pub fn reverb_port(&self, app: &AppHandle, machine: &str, path: &str) -> Result<u16, String> {
-        let taken: Vec<u16> = self
+    /// The port Reverb starts on in `path`, or an error when it's taken.
+    pub fn reverb_port(&self, machine: &str, path: &str) -> Result<u16, String> {
+        let name = |p: &str| Path::new(p).file_name().map_or_else(|| p.to_string(), |n| n.to_string_lossy().into_owned());
+        let taken: Vec<(u16, String)> = self
             .reverbs
             .list()
             .into_iter()
             .filter(|w| w.running && w.path != path)
-            .filter_map(|w| w.queue?.parse().ok())
+            .filter_map(|w| Some((w.queue?.parse().ok()?, name(&w.path))))
             .collect();
         // A restart frees its own port first, so only look when it isn't running.
         let restart = self.worker(path, Kind::Reverb).is_some_and(|w| w.running);
         let bound = if restart { Vec::new() } else { octane::bound_ports(machine) };
-        let dir = Path::new(path);
-        let (port, moved) = reverb::pick_port(dir, &taken, &bound)?;
-        if moved {
-            reverb::write_port(dir, port)?;
-            // With auto config:cache on, the .env watcher runs it; otherwise run
-            // it here when the config is cached (else Laravel reads .env as is).
-            let auto_cache = crate::config_dir(app).is_ok_and(|d| settings::load(&d).auto_config_cache);
-            if !auto_cache && dir.join("bootstrap/cache/config.php").is_file() {
-                let (machine, path) = (machine.to_string(), path.to_string());
-                std::thread::spawn(move || {
-                    if let Err(e) = crate::envwatch::run_cache(&machine, &path) {
-                        eprintln!("config:cache in {path} after moving Reverb's port: {e}");
-                    }
-                });
-            }
-        }
-        Ok(port)
+        reverb::check_port(Path::new(path), &taken, &bound)
     }
 
     pub fn stop(&self, path: &str, kind: Kind) -> Result<WorkerInfo, String> {
