@@ -202,6 +202,15 @@ impl Remotes {
         self.jobs.lock().unwrap().remove(key);
     }
 
+    /// Stops every job whose key starts with `prefix`.
+    pub fn stop_jobs(&self, prefix: &str) {
+        for (k, tx) in self.jobs.lock().unwrap().iter() {
+            if k.starts_with(prefix) {
+                let _ = tx.send(true);
+            }
+        }
+    }
+
     pub fn stop_job(&self, key: &str) {
         if let Some(tx) = self.jobs.lock().unwrap().get(key) {
             let _ = tx.send(true);
@@ -225,6 +234,21 @@ async fn authenticate(h: &mut Handle<Client>, s: &RemoteServer, secret: Option<S
                 return Ok(());
             }
             Err(format!("{} rejected the password", s.address()))
+        }
+        Auth::Key if s.key_saved => {
+            let text = config::get_secret(&config::key_account(&s.id))
+                .ok_or("The pasted key isn't in the Keychain anymore. Edit the server and paste it again.")?;
+            let key = match russh::keys::decode_secret_key(&text, secret.as_deref()) {
+                Ok(k) => k,
+                Err(russh::keys::Error::KeyIsEncrypted) => {
+                    return Err("The pasted key needs its passphrase. Edit the server and enter it.".into());
+                }
+                Err(e) => return Err(format!("Can't read the pasted key: {e}")),
+            };
+            if try_key(h, &s.user, key, rsa_hash).await? {
+                return Ok(());
+            }
+            Err(format!("{} didn't accept the pasted key. Check that its public key is in ~/.ssh/authorized_keys on the server.", s.address()))
         }
         Auth::Key => {
             let path = config::expand_home(s.key_path.as_deref().unwrap_or_default());
@@ -267,6 +291,10 @@ async fn try_key_file(
     passphrase: Option<&str>,
     rsa_hash: Option<HashAlg>,
 ) -> Result<bool, String> {
+    let raw = path.to_string_lossy();
+    if raw.starts_with("ssh-") || raw.starts_with("ecdsa-") || raw.contains("-----BEGIN") {
+        return Err("The Private key field has a key's text saved as a path. Edit the server and paste the private key again.".into());
+    }
     let key = match russh::keys::load_secret_key(path, passphrase) {
         Ok(k) => k,
         Err(russh::keys::Error::KeyIsEncrypted) => {
@@ -274,6 +302,15 @@ async fn try_key_file(
         }
         Err(e) => return Err(format!("Can't read {}: {e}", path.display())),
     };
+    try_key(h, user, key, rsa_hash).await
+}
+
+async fn try_key(
+    h: &mut Handle<Client>,
+    user: &str,
+    key: russh::keys::PrivateKey,
+    rsa_hash: Option<HashAlg>,
+) -> Result<bool, String> {
     let hash = if is_rsa(key.public_key()) { rsa_hash } else { None };
     let r = h
         .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))

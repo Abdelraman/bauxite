@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { errorText, Project } from "./api";
+import { errorText } from "./api";
 import { Check, Copy, External, Key, Refresh } from "./icons";
 import { GitAccess, remoteApi, RemoteServer, unknownHostKey } from "./remoteApi";
+import DialogClose from "./DialogClose";
 
 const PROVIDER = { github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket", other: "your Git host" } as const;
 
@@ -36,7 +37,8 @@ function statusLine(g: GitAccess): { tone: "ok" | "warn" | "bad"; text: string }
 }
 
 type Props = {
-  project: Project;
+  /** The project (its path), or { path: "" } on the Servers page. */
+  project: { path: string };
   server: RemoteServer;
   onHostKey: (fingerprint: string, algorithm: string, retry: () => void) => void;
 };
@@ -212,6 +214,7 @@ export default function RemoteGitAccess({ project, server, onHostKey }: Props) {
       {confirm && remote && key && (
         <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setConfirm(false)}>
           <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ga-confirm">
+            <DialogClose onClose={() => setConfirm(false)} />
             <div className={`dialog-icon env-${server.color}`}>
               <Key size={20} />
             </div>

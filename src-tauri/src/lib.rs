@@ -457,16 +457,62 @@ fn term_close(terms: tauri::State<Arc<term::Terms>>, id: u32) {
 
 type RemotesState<'a> = tauri::State<'a, Arc<remote::Remotes>>;
 
-fn remote_server(app: &AppHandle, path: &str, id: &str) -> Result<(String, remote::config::RemoteServer), String> {
-    let project = project_path(app, path)?;
-    let s = remote::config::find(&config_dir(app)?, &project, id)?;
-    Ok((project, s))
+/// `""` is the Servers page (no project); anything else must be a project.
+fn remote_scope(app: &AppHandle, path: &str) -> Result<String, String> {
+    if path.is_empty() {
+        Ok(String::new())
+    } else {
+        project_path(app, path)
+    }
 }
 
+/// The server as `path`'s project sees it (`""`: the Servers page, working in `~`).
+fn remote_server(app: &AppHandle, path: &str, id: &str) -> Result<(String, remote::config::RemoteServer), String> {
+    let scope = remote_scope(app, path)?;
+    let s = remote::store::load(&config_dir(app)?).find(&scope, id)?;
+    Ok((scope, s))
+}
+
+/// The project's servers, or every server (as the Servers page sees them) for `""`.
+fn remote_list(store: &remote::store::Store, scope: &str) -> Vec<remote::config::RemoteServer> {
+    if scope.is_empty() {
+        store.all().into_iter().map(|u| u.server).collect()
+    } else {
+        store.list(scope)
+    }
+}
+
+/// The project's servers. Servers imported for a project of this folder name join it now.
 #[tauri::command]
 fn remote_servers(app: AppHandle, path: String) -> Result<Vec<remote::config::RemoteServer>, String> {
     let project = project_path(&app, &path)?;
-    Ok(remote::config::list(&config_dir(&app)?, &project))
+    let dir = config_dir(&app)?;
+    let mut store = remote::store::load(&dir);
+    if store.adopt(&project) {
+        remote::store::edit(&dir, |st| {
+            st.adopt(&project);
+            Ok(())
+        })?;
+        store = remote::store::load(&dir);
+    }
+    Ok(store.list(&project))
+}
+
+/// Puts the project's servers in the order given (the order of its server list).
+#[tauri::command]
+fn remote_reorder(app: AppHandle, path: String, ids: Vec<String>) -> Result<Vec<remote::config::RemoteServer>, String> {
+    let project = project_path(&app, &path)?;
+    let dir = config_dir(&app)?;
+    remote::store::edit(&dir, |st| {
+        st.reorder(&project, &ids);
+        Ok(st.list(&project))
+    })
+}
+
+/// Every server, with the projects that use it (the Servers page).
+#[tauri::command]
+fn remote_all_servers(app: AppHandle) -> Result<Vec<remote::store::ServerUse>, String> {
+    Ok(remote::store::load(&config_dir(&app)?).all())
 }
 
 #[derive(Serialize)]
@@ -476,18 +522,42 @@ struct RemoteSaved {
     servers: Vec<remote::config::RemoteServer>,
 }
 
-/// Adds or updates a server. `secret` (password or key passphrase) goes to the Keychain:
-/// `None` keeps the saved one, `Some("")` deletes it.
+/// Adds or updates a server, and for a project (`path` not `""`) links it with its folder,
+/// deploy steps and log file. `secret` (password or key passphrase) goes to the Keychain:
+/// `None` keeps the saved one, `Some("")` deletes it. `key_text` is a pasted private key,
+/// checked and kept in the Keychain too (never in `servers.json`).
 #[tauri::command]
 async fn remote_save(
     app: AppHandle,
     remotes: RemotesState<'_>,
     path: String,
-    server: remote::config::RemoteServer,
+    mut server: remote::config::RemoteServer,
     secret: Option<String>,
+    key_text: Option<String>,
 ) -> Result<RemoteSaved, String> {
-    let project = project_path(&app, &path)?;
-    let (server, servers) = remote::config::upsert(&config_dir(&app)?, &project, server)?;
+    use remote::config::{key_account, Auth};
+    let scope = remote_scope(&app, &path)?;
+    let dir = config_dir(&app)?;
+    let key_text = match key_text.filter(|k| !k.trim().is_empty()) {
+        Some(text) if server.auth == Auth::Key => {
+            let pass = match secret.as_deref() {
+                Some(p) => Some(p.to_string()),
+                None if !server.id.is_empty() => remote::config::get_secret(&server.id),
+                None => None,
+            };
+            let text = remote::config::check_key_text(&text, pass.as_deref())?;
+            server.key_path = None;
+            server.key_saved = true;
+            Some(text)
+        }
+        _ => None,
+    };
+    let server = remote::store::edit(&dir, |st| st.save(&scope, server))?;
+    if let Some(text) = &key_text {
+        remote::config::set_secret(&key_account(&server.id), text)?;
+    } else if !server.key_saved {
+        let _ = remote::config::delete_secret(&key_account(&server.id));
+    }
     match secret.as_deref() {
         Some("") => {
             let _ = remote::config::delete_secret(&server.id);
@@ -496,16 +566,34 @@ async fn remote_save(
         None => {}
     }
     remotes.forget(&server.id).await;
+    let servers = remote_list(&remote::store::load(&dir), &scope);
     Ok(RemoteSaved { server, servers })
 }
 
+/// In a project: takes the server off it (it stays on the Servers page).
+/// With `path` `""`: deletes the server everywhere, with its secrets and history.
 #[tauri::command]
 async fn remote_delete(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<Vec<remote::config::RemoteServer>, String> {
-    let project = project_path(&app, &path)?;
-    remotes.forget(&id).await;
+    let scope = remote_scope(&app, &path)?;
     let dir = config_dir(&app)?;
-    remote::history::clear(&dir, Some(&id));
-    remote::config::remove(&dir, &project, &id)
+    if scope.is_empty() {
+        remotes.stop_jobs(&format!("tail:{id}|"));
+        remotes.forget(&id).await;
+        remote::history::clear(&dir, Some(&id));
+        let _ = remote::config::delete_secret(&id);
+        let _ = remote::config::delete_secret(&remote::config::key_account(&id));
+        remote::store::edit(&dir, |st| {
+            st.remove(&id);
+            Ok(())
+        })?;
+    } else {
+        remotes.stop_job(&remote::actions::tail_key(&format!("{id}|{scope}")));
+        remote::store::edit(&dir, |st| {
+            st.unlink(&scope, &id);
+            Ok(())
+        })?;
+    }
+    Ok(remote_list(&remote::store::load(&dir), &scope))
 }
 
 /// Whether a password or passphrase is saved for the server (without reading it out).
@@ -530,12 +618,14 @@ async fn remote_test(app: AppHandle, remotes: RemotesState<'_>, path: String, id
     remotes.test(&s).await
 }
 
-/// Reads what system the (connected) server runs and saves it; gives the project's list back.
+/// Reads what system the (connected) server runs and saves it; gives the list back.
 #[tauri::command]
 async fn remote_detect_os(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<Vec<remote::config::RemoteServer>, String> {
-    let (project, s) = remote_server(&app, &path, &id)?;
+    let (scope, s) = remote_server(&app, &path, &id)?;
     let os = remotes.detect_os(&s).await?;
-    remote::config::set_os(&config_dir(&app)?, &project, &id, os)
+    let dir = config_dir(&app)?;
+    remote::store::edit(&dir, |st| st.set_os(&id, os))?;
+    Ok(remote_list(&remote::store::load(&dir), &scope))
 }
 
 /// Whether `git` in the server's project folder reaches `origin` without a token.
@@ -568,7 +658,7 @@ fn remote_trust_host(app: AppHandle, remotes: RemotesState<'_>, path: String, id
 /// Ends the server's SSH connection (its terminals are closed by the UI first).
 #[tauri::command]
 async fn remote_disconnect(remotes: RemotesState<'_>, id: String) -> Result<(), String> {
-    remotes.stop_job(&remote::actions::tail_key(&id));
+    remotes.stop_jobs(&remote::actions::tail_key(&format!("{id}|")));
     remotes.forget(&id).await;
     Ok(())
 }
@@ -729,14 +819,17 @@ async fn remote_deploy(app: AppHandle, remotes: RemotesState<'_>, path: String, 
 }
 
 #[tauri::command]
-fn remote_deploy_stop(remotes: RemotesState<'_>, id: String) {
-    remotes.stop_job(&remote::actions::deploy_key(&id));
+fn remote_deploy_stop(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<(), String> {
+    let scope = remote_scope(&app, &path)?;
+    remotes.stop_job(&remote::actions::deploy_key(&format!("{id}|{scope}")));
+    Ok(())
 }
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TailEnd {
     server_id: String,
+    project: String,
     error: Option<String>,
 }
 
@@ -744,7 +837,7 @@ struct TailEnd {
 async fn remote_tail_start(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<(), String> {
     let (_, s) = remote_server(&app, &path, &id)?;
     let (a, b) = (app.clone(), app.clone());
-    let sid = s.id.clone();
+    let (sid, project) = (s.id.clone(), s.project.clone());
     remotes
         .tail(
             s,
@@ -752,15 +845,91 @@ async fn remote_tail_start(app: AppHandle, remotes: RemotesState<'_>, path: Stri
                 let _ = a.emit("remote-tail", out);
             },
             move |error| {
-                let _ = b.emit("remote-tail-end", TailEnd { server_id: sid, error });
+                let _ = b.emit("remote-tail-end", TailEnd { server_id: sid, project, error });
             },
         )
         .await
 }
 
 #[tauri::command]
-fn remote_tail_stop(remotes: RemotesState<'_>, id: String) {
-    remotes.stop_job(&remote::actions::tail_key(&id));
+fn remote_tail_stop(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<(), String> {
+    let scope = remote_scope(&app, &path)?;
+    remotes.stop_job(&remote::actions::tail_key(&format!("{id}|{scope}")));
+    Ok(())
+}
+
+/// The project in the projects folder with this folder name, as stored (canonical path).
+fn project_named(app: &AppHandle, name: &str) -> Option<String> {
+    if name.is_empty() || name.contains('/') || name.starts_with('.') {
+        return None;
+    }
+    let root = settings::load(&config_dir(app).ok()?).projects_dir?;
+    let p = Path::new(&root).join(name).canonicalize().ok()?;
+    p.is_dir().then(|| p.display().to_string())
+}
+
+/// Saves every server (with its secrets from the Keychain) to `file`, encrypted with `password`.
+#[tauri::command]
+async fn remote_export(app: AppHandle, file: String, password: String) -> Result<usize, String> {
+    let dir = config_dir(&app)?;
+    blocking(move || {
+        let store = remote::store::load(&dir);
+        if store.servers.is_empty() {
+            return Err("There are no servers to export".into());
+        }
+        let bundle = remote::transfer::bundle(&store, remote::config::get_secret);
+        let text = remote::transfer::encrypt(&bundle, &password)?;
+        std::fs::write(&file, text).map_err(|e| format!("Couldn't write {file}: {e}"))?;
+        Ok(bundle.servers.len())
+    })
+    .await
+}
+
+/// Opens an export and says what importing it would do.
+#[tauri::command]
+async fn remote_import_preview(app: AppHandle, file: String, password: String) -> Result<remote::transfer::Plan, String> {
+    let dir = config_dir(&app)?;
+    blocking(move || {
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("Couldn't read {file}: {e}"))?;
+        let bundle = remote::transfer::decrypt(&text, &password)?;
+        Ok(remote::transfer::plan(&remote::store::load(&dir), &bundle, |n| project_named(&app, n)))
+    })
+    .await
+}
+
+/// Imports an export. `replace`: file server ids that replace the server here with the same
+/// address. `map`: project folder name → project path chosen by hand.
+#[tauri::command]
+async fn remote_import(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    file: String,
+    password: String,
+    replace: Vec<String>,
+    map: std::collections::BTreeMap<String, String>,
+) -> Result<remote::transfer::Imported, String> {
+    let mut checked = std::collections::BTreeMap::new();
+    for (name, path) in map {
+        checked.insert(name, project_path(&app, &path)?);
+    }
+    let dir = config_dir(&app)?;
+    let a = app.clone();
+    let (got, touched) = blocking(move || {
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("Couldn't read {file}: {e}"))?;
+        let bundle = remote::transfer::decrypt(&text, &password)?;
+        let (got, secrets) = remote::store::edit(&dir, |st| Ok(remote::transfer::apply(st, bundle, &replace, &checked, |n| project_named(&a, n))))?;
+        let mut touched = vec![];
+        for (account, value) in secrets {
+            remote::config::set_secret(&account, &value)?;
+            touched.push(account.trim_end_matches(".key").to_string());
+        }
+        Ok((got, touched))
+    })
+    .await?;
+    for id in touched {
+        remotes.forget(&id).await;
+    }
+    Ok(got)
 }
 
 // ---- Project queues ----
@@ -1265,6 +1434,11 @@ pub fn run() {
             term_resize,
             term_close,
             remote_servers,
+            remote_all_servers,
+            remote_reorder,
+            remote_export,
+            remote_import_preview,
+            remote_import,
             remote_save,
             remote_delete,
             remote_has_secret,

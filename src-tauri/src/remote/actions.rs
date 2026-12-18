@@ -14,16 +14,18 @@ use tokio::sync::watch;
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DeployEvent {
     /// A step changed state: `running`, `ok`, `failed` or `stopped`.
-    Step { server_id: String, index: usize, state: &'static str, code: Option<u32> },
-    Output { server_id: String, data: String },
+    Step { server_id: String, project: String, index: usize, state: &'static str, code: Option<u32> },
+    Output { server_id: String, project: String, data: String },
     /// The run ended; `failed_at` is the step to retry from.
-    Done { server_id: String, ok: bool, stopped: bool, failed_at: Option<usize> },
+    Done { server_id: String, project: String, ok: bool, stopped: bool, failed_at: Option<usize> },
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TailOutput {
     pub server_id: String,
+    /// The project whose log this is (one server can hold several).
+    pub project: String,
     pub data: String,
 }
 
@@ -94,12 +96,13 @@ fn in_folder(s: &RemoteServer, cmd: &str) -> String {
     format!("exec \"${{SHELL:-/bin/sh}}\" -lc {}", shq(&inner))
 }
 
-pub fn deploy_key(id: &str) -> String {
-    format!("deploy:{id}")
+/// `job`: [`RemoteServer::job`], the server in one project.
+pub fn deploy_key(job: &str) -> String {
+    format!("deploy:{job}")
 }
 
-pub fn tail_key(id: &str) -> String {
-    format!("tail:{id}")
+pub fn tail_key(job: &str) -> String {
+    format!("tail:{job}")
 }
 
 /// Colours for the step headers in the deploy log.
@@ -230,7 +233,7 @@ impl Remotes {
         if from >= s.deploy_steps.len() {
             return Err("No such step".into());
         }
-        let key = deploy_key(&s.id);
+        let key = deploy_key(&s.job());
         let mut stop = self.start_job(&key)?;
         let conn = match self.get(&s).await {
             Ok(c) => c,
@@ -241,11 +244,11 @@ impl Remotes {
         };
         let me = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
-            let id = s.id.clone();
-            let out = |data: String| DeployEvent::Output { server_id: id.clone(), data };
+            let (id, project) = (s.id.clone(), s.project.clone());
+            let out = |data: String| DeployEvent::Output { server_id: id.clone(), project: project.clone(), data };
             let mut result = (true, false, None);
             for (index, step) in s.deploy_steps.iter().enumerate().skip(from) {
-                emit(DeployEvent::Step { server_id: id.clone(), index, state: "running", code: None });
+                emit(DeployEvent::Step { server_id: id.clone(), project: project.clone(), index, state: "running", code: None });
                 emit(out(format!("\r\n{BOLD}▸ {step}{RESET}\r\n")));
                 let ended = exec_stream(&conn, &in_folder(&s, step), true, &mut stop, |d| emit(out(d))).await;
                 let (state, code) = match ended {
@@ -258,7 +261,7 @@ impl Remotes {
                         ("failed", None)
                     }
                 };
-                emit(DeployEvent::Step { server_id: id.clone(), index, state, code });
+                emit(DeployEvent::Step { server_id: id.clone(), project: project.clone(), index, state, code });
                 match state {
                     "ok" => emit(out(format!("{DIM}{GREEN}✓ done{RESET}\r\n"))),
                     "stopped" => {
@@ -274,9 +277,9 @@ impl Remotes {
                     }
                 }
             }
-            me.end_job(&deploy_key(&id));
+            me.end_job(&deploy_key(&s.job()));
             let (ok, stopped, failed_at) = result;
-            emit(DeployEvent::Done { server_id: id, ok, stopped, failed_at });
+            emit(DeployEvent::Done { server_id: id, project, ok, stopped, failed_at });
         });
         Ok(())
     }
@@ -291,7 +294,7 @@ impl Remotes {
         if s.log_file.is_empty() {
             return Err("No log file set for this server".into());
         }
-        let key = tail_key(&s.id);
+        let key = tail_key(&s.job());
         let mut stop = self.start_job(&key)?;
         let conn = match self.get(&s).await {
             Ok(c) => c,
@@ -303,12 +306,12 @@ impl Remotes {
         let me = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let cmd = format!("tail -n 300 -F {}", shq(&s.log_path()));
-            let id = s.id.clone();
+            let (id, project) = (s.id.clone(), s.project.clone());
             let ended = exec_stream(&conn, &in_folder(&s, &cmd), true, &mut stop, |data| {
-                on_data(TailOutput { server_id: id.clone(), data })
+                on_data(TailOutput { server_id: id.clone(), project: project.clone(), data })
             })
             .await;
-            me.end_job(&tail_key(&s.id));
+            me.end_job(&tail_key(&s.job()));
             on_end(match ended {
                 Ok(Ended::Stopped) => None,
                 Ok(_) => Some("The log stream ended".into()),
@@ -351,10 +354,10 @@ mod tests {
 
     #[test]
     fn events_serialize() {
-        let e = DeployEvent::Done { server_id: "s".into(), ok: false, stopped: false, failed_at: Some(2) };
+        let e = DeployEvent::Done { server_id: "s".into(), project: "/p".into(), ok: false, stopped: false, failed_at: Some(2) };
         assert_eq!(
             serde_json::to_string(&e).unwrap(),
-            r#"{"kind":"done","serverId":"s","ok":false,"stopped":false,"failedAt":2}"#
+            r#"{"kind":"done","serverId":"s","project":"/p","ok":false,"stopped":false,"failedAt":2}"#
         );
     }
 }

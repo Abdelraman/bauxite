@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { errorText, Project } from "./api";
+import { errorText } from "./api";
 import { ArrowUp, Download, FileIcon, Folder, FolderPlus, Pencil, Refresh, Search, Trash, Upload } from "./icons";
 import RemotePathBar from "./RemotePathBar";
 import { formatBytes, randomId, remoteApi, RemoteServer, SftpEntry, Transfer, unknownHostKey } from "./remoteApi";
+import DialogClose from "./DialogClose";
 
 const fmtDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -34,7 +35,8 @@ export default function RemoteFiles({
   active,
   onHostKey,
 }: {
-  project: Project;
+  /** The project (its path), or { path: "" } on the Servers page. */
+  project: { path: string };
   server: RemoteServer;
   active: boolean;
   onHostKey: (fingerprint: string, algorithm: string, retry: () => void) => void;
@@ -432,7 +434,8 @@ function AskDialog({
   ask: Ask;
   dir: string;
   server: RemoteServer;
-  project: Project;
+  /** The project (its path), or { path: "" } on the Servers page. */
+  project: { path: string };
   onCancel: () => void;
   onDone: (run: () => Promise<void>) => Promise<void>;
 }) {
@@ -487,6 +490,7 @@ function AskDialog({
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+        <DialogClose onClose={() => onCancel()} disabled={busy} />
         {ask.kind === "delete" && (
           <div className="dialog-icon">
             <Trash size={20} />

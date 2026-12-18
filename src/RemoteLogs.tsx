@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { errorText, Project } from "./api";
+import { errorText } from "./api";
 import { Logs, Pencil, Play, Stop, Trash } from "./icons";
 import { remoteApi, RemoteServer, TailEnd, TailOutput, unknownHostKey } from "./remoteApi";
 import { useLogTerm } from "./useLogTerm";
 
 type Props = {
-  project: Project;
+  /** The project (its path), or { path: "" } on the Servers page. */
+  project: { path: string };
   server: RemoteServer;
   active: boolean;
   fontSize: number;
@@ -47,16 +48,16 @@ function LogFollower({
   const fullPath = !file ? "" : file.startsWith("/") || file.startsWith("~") ? file : `${server.remotePath.replace(/\/$/, "")}/${file}`;
 
   useEffect(() => {
-    const unOut = listen<TailOutput>("remote-tail", ({ payload }) => payload.serverId === server.id && log.write(payload.data));
+    const unOut = listen<TailOutput>("remote-tail", ({ payload }) => payload.serverId === server.id && payload.project === server.project && log.write(payload.data));
     const unEnd = listen<TailEnd>("remote-tail-end", ({ payload }) => {
-      if (payload.serverId !== server.id) return;
+      if (payload.serverId !== server.id || payload.project !== server.project) return;
       setFollowing(false);
       if (payload.error) setError(payload.error);
     });
     return () => {
       unOut.then((f) => f());
       unEnd.then((f) => f());
-      remoteApi.tailStop(server.id).catch(() => {});
+      remoteApi.tailStop(project.path, server.id).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server.id]);
@@ -89,7 +90,7 @@ function LogFollower({
   useEffect(() => {
     if (!file) return;
     if (active) start();
-    else remoteApi.tailStop(server.id).catch(() => {});
+    else remoteApi.tailStop(project.path, server.id).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, file, server.id]);
 
@@ -106,7 +107,7 @@ function LogFollower({
           <Trash size={14} /> Clear
         </button>
         {following ? (
-          <button className="cbtn" onClick={() => remoteApi.tailStop(server.id)}>
+          <button className="cbtn" onClick={() => remoteApi.tailStop(project.path, server.id)}>
             <Stop size={14} /> Stop
           </button>
         ) : (

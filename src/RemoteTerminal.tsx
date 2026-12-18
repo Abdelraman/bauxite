@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { errorText, Project } from "./api";
+import { errorText } from "./api";
 import { Check, Cloud, Refresh } from "./icons";
 import { REMOTE_IO, remoteApi, RemoteServer, unknownHostKey } from "./remoteApi";
 import { useShell } from "./useShell";
@@ -14,7 +14,8 @@ export default function RemoteTerminal({
   onHostKey,
   onState,
 }: {
-  project: Project;
+  /** The project (its path), or { path: "" } on the Servers page. */
+  project: { path: string };
   server: RemoteServer;
   active: boolean;
   fontSize: number;

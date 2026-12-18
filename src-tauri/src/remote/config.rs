@@ -1,11 +1,10 @@
-//! Remote servers per project: where they are, how to log in, and what to run.
+//! Remote servers: where they are, how to log in, and what to run.
 //!
-//! The list lives in `remotes.json` in the app's config folder, keyed by project
-//! path. Passwords and key passphrases never go there: they're kept in the macOS
-//! Keychain (service `Bauxite SSH`, account = server id).
+//! They're stored by `store` (`servers.json`). Passwords, key passphrases and pasted
+//! keys never go there: they're kept in the macOS Keychain (service `Bauxite SSH`,
+//! account = server id, or `<id>.key` for a pasted key).
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -35,8 +34,10 @@ pub struct RemoteServer {
     pub port: u16,
     pub user: String,
     pub auth: Auth,
-    /// The private key for `Auth::Key` (`~` allowed).
+    /// The private key file for `Auth::Key` (`~` allowed). `None` when the key was pasted.
     pub key_path: Option<String>,
+    /// A pasted private key is in the Keychain (account `<id>.key`) instead of a file.
+    pub key_saved: bool,
     /// The project's folder on the server: where terminals open and deploys run.
     pub remote_path: String,
     /// Shell commands run one after another by Deploy, in `remote_path`.
@@ -45,6 +46,10 @@ pub struct RemoteServer {
     pub log_file: String,
     /// What the server runs, read from `/etc/os-release` on connect. Never set by the form.
     pub os: Option<ServerOs>,
+    /// The project this view is for (`""` on the Servers page): keeps two projects'
+    /// deploys and log tails on one server apart. Sent to the UI, never read from it.
+    #[serde(skip_deserializing)]
+    pub project: String,
 }
 
 /// A server's operating system, from `/etc/os-release` (or `uname` where there's none).
@@ -93,20 +98,6 @@ pub fn parse_os_release(text: &str) -> Option<ServerOs> {
     Some(os)
 }
 
-/// Saves the detected system for a server; gives the project's list back.
-pub fn set_os(config_dir: &Path, project: &str, id: &str, os: Option<ServerOs>) -> Result<Vec<RemoteServer>, String> {
-    let mut all = load_all(config_dir);
-    let list = all.entry(project.to_string()).or_default();
-    let slot = list.iter_mut().find(|s| s.id == id).ok_or("That server was removed")?;
-    if slot.os != os {
-        slot.os = os;
-        let out = list.clone();
-        save_all(config_dir, &all)?;
-        return Ok(out);
-    }
-    Ok(list.clone())
-}
-
 impl Default for RemoteServer {
     fn default() -> Self {
         RemoteServer {
@@ -118,10 +109,12 @@ impl Default for RemoteServer {
             user: String::new(),
             auth: Auth::Agent,
             key_path: None,
+            key_saved: false,
             remote_path: String::new(),
             deploy_steps: vec![],
             log_file: String::new(),
             os: None,
+            project: String::new(),
         }
     }
 }
@@ -129,7 +122,12 @@ impl Default for RemoteServer {
 impl RemoteServer {
     /// What a connection depends on: a change means reconnecting.
     pub fn signature(&self) -> String {
-        format!("{}|{}|{}|{:?}|{:?}", self.host, self.port, self.user, self.auth, self.key_path)
+        format!("{}|{}|{}|{:?}|{:?}|{}", self.host, self.port, self.user, self.auth, self.key_path, self.key_saved)
+    }
+
+    /// Names this server's deploy or log tail in this project.
+    pub fn job(&self) -> String {
+        format!("{}|{}", self.id, self.project)
     }
 
     /// `user@host` (with `:port` when it isn't 22).
@@ -186,8 +184,15 @@ pub fn clean(mut s: RemoteServer) -> Result<RemoteServer, String> {
     if s.port == 0 {
         return Err("The port must be between 1 and 65535".into());
     }
-    if s.auth == Auth::Key && s.key_path.is_none() {
-        return Err("Choose the private key file".into());
+    if s.auth != Auth::Key {
+        s.key_path = None;
+        s.key_saved = false;
+    }
+    if s.key_path.is_some() {
+        s.key_saved = false;
+    }
+    if s.auth == Auth::Key && s.key_path.is_none() && !s.key_saved {
+        return Err("Paste the private key, or choose its file".into());
     }
     if s.remote_path.is_empty() {
         s.remote_path = "~".into();
@@ -230,72 +235,6 @@ pub fn new_id() -> String {
     format!("srv-{:x}{:04x}", t, N.fetch_add(1, Ordering::Relaxed) & 0xffff)
 }
 
-// ---- Storage ----
-
-type Store = BTreeMap<String, Vec<RemoteServer>>;
-
-fn file(config_dir: &Path) -> PathBuf {
-    config_dir.join("remotes.json")
-}
-
-fn load_all(config_dir: &Path) -> Store {
-    fs::read_to_string(file(config_dir))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
-}
-
-fn save_all(config_dir: &Path, all: &Store) -> Result<(), String> {
-    fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(all).map_err(|e| e.to_string())?;
-    fs::write(file(config_dir), json).map_err(|e| e.to_string())
-}
-
-pub fn list(config_dir: &Path, project: &str) -> Vec<RemoteServer> {
-    load_all(config_dir).remove(project).unwrap_or_default()
-}
-
-pub fn find(config_dir: &Path, project: &str, id: &str) -> Result<RemoteServer, String> {
-    list(config_dir, project)
-        .into_iter()
-        .find(|s| s.id == id)
-        .ok_or_else(|| "That server was removed".to_string())
-}
-
-/// Adds the server (no id yet) or replaces the one with its id; returns the project's list.
-pub fn upsert(config_dir: &Path, project: &str, server: RemoteServer) -> Result<(RemoteServer, Vec<RemoteServer>), String> {
-    let mut all = load_all(config_dir);
-    let list = all.entry(project.to_string()).or_default();
-    let mut server = clean(server)?;
-    if server.id.is_empty() {
-        server.id = new_id();
-        server.os = None;
-        list.push(server.clone());
-    } else if let Some(slot) = list.iter_mut().find(|s| s.id == server.id) {
-        // The system is only ever detected; it stays unless the server now points somewhere else.
-        server.os = if slot.host == server.host && slot.port == server.port { slot.os.take() } else { None };
-        *slot = server.clone();
-    } else {
-        return Err("That server was removed".into());
-    }
-    let out = list.clone();
-    save_all(config_dir, &all)?;
-    Ok((server, out))
-}
-
-pub fn remove(config_dir: &Path, project: &str, id: &str) -> Result<Vec<RemoteServer>, String> {
-    let mut all = load_all(config_dir);
-    let list = all.entry(project.to_string()).or_default();
-    list.retain(|s| s.id != id);
-    let out = list.clone();
-    if out.is_empty() {
-        all.remove(project);
-    }
-    save_all(config_dir, &all)?;
-    let _ = delete_secret(id);
-    Ok(out)
-}
-
 // ---- Keychain ----
 //
 // Every Keychain read can make macOS ask for the login password (always, for an
@@ -307,6 +246,28 @@ fn cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String
     static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
         std::sync::OnceLock::new();
     CACHE.get_or_init(Default::default)
+}
+
+/// The Keychain account holding a server's pasted private key.
+pub fn key_account(id: &str) -> String {
+    format!("{id}.key")
+}
+
+/// Checks pasted private key text; gives it back tidied (one trailing newline).
+pub fn check_key_text(text: &str, passphrase: Option<&str>) -> Result<String, String> {
+    let text = text.trim().replace("\r\n", "\n");
+    if text.starts_with("ssh-") || text.starts_with("ecdsa-") || text.contains("PUBLIC KEY") {
+        return Err("That's the public key (the .pub file). Paste the private key: it starts with -----BEGIN OPENSSH PRIVATE KEY-----".into());
+    }
+    if !text.contains("-----BEGIN") {
+        return Err("That doesn't look like a private key. It should start with -----BEGIN … PRIVATE KEY-----".into());
+    }
+    match russh::keys::decode_secret_key(&text, passphrase.filter(|p| !p.is_empty())) {
+        Ok(_) => Ok(format!("{text}\n")),
+        Err(russh::keys::Error::KeyIsEncrypted) => Err("This key has a passphrase. Enter it under Key passphrase.".into()),
+        Err(e) if passphrase.is_some_and(|p| !p.is_empty()) => Err(format!("Couldn't open the key. Check the passphrase. ({e})")),
+        Err(e) => Err(format!("Couldn't read the pasted key: {e}")),
+    }
 }
 
 pub fn set_secret(id: &str, secret: &str) -> Result<(), String> {
@@ -430,6 +391,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn checks_pasted_keys() {
+        let dir = std::env::temp_dir().join(format!("bauxite-key-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let keygen = |name: &str, pass: &str| {
+            let path = dir.join(name);
+            let ok = std::process::Command::new("ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", pass, "-C", "t", "-f"])
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok);
+            (fs::read_to_string(&path).unwrap(), fs::read_to_string(path.with_extension("pub")).unwrap())
+        };
+        let (private, public) = keygen("plain", "");
+        let tidy = check_key_text(&format!("\n  {}  \n", private.replace('\n', "\r\n")), None).unwrap();
+        assert!(tidy.starts_with("-----BEGIN") && tidy.ends_with("-----\n"));
+        assert!(check_key_text(&public, None).unwrap_err().contains("public key"));
+        assert!(check_key_text("hello", None).unwrap_err().contains("doesn't look like"));
+        let (locked, _) = keygen("locked", "s3cret");
+        assert!(check_key_text(&locked, None).unwrap_err().contains("passphrase"));
+        assert!(check_key_text(&locked, Some("nope")).is_err());
+        assert!(check_key_text(&locked, Some("s3cret")).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pasted_key_counts_as_a_key() {
+        let base = RemoteServer { label: "P".into(), host: "h".into(), user: "u".into(), auth: Auth::Key, ..Default::default() };
+        assert!(clean(base.clone()).is_err());
+        assert!(clean(RemoteServer { key_saved: true, ..base.clone() }).unwrap().key_saved);
+        let file = clean(RemoteServer { key_saved: true, key_path: Some("~/.ssh/id".into()), ..base.clone() }).unwrap();
+        assert!(!file.key_saved);
+        let pw = clean(RemoteServer { key_saved: true, auth: Auth::Password, ..base }).unwrap();
+        assert!(!pw.key_saved && pw.key_path.is_none());
+    }
+
+    #[test]
     fn reads_os_release() {
         let os = parse_os_release("PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n").unwrap();
         assert_eq!((os.id.as_str(), os.id_like.as_str(), os.version.as_str(), os.pretty.as_str()), ("ubuntu", "debian", "24.04", "Ubuntu 24.04.1 LTS"));
@@ -465,26 +465,6 @@ mod tests {
         assert!(clean(RemoteServer { auth: Auth::Key, ..server() }).is_err());
         assert!(clean(RemoteServer { deploy_steps: vec!["a\nb".into()], ..server() }).is_err());
         assert_eq!(clean(RemoteServer { remote_path: "".into(), ..server() }).unwrap().remote_path, "~");
-    }
-
-    #[test]
-    fn stores() {
-        let dir = std::env::temp_dir().join(format!("bauxite-remotes-{}", std::process::id()));
-        let (a, list) = upsert(&dir, "/p/shop", server()).unwrap();
-        assert!(a.id.starts_with("srv-") && list.len() == 1);
-        let (b, list) = upsert(&dir, "/p/shop", RemoteServer { label: "Staging".into(), ..server() }).unwrap();
-        assert_ne!(a.id, b.id);
-        assert_eq!(list.len(), 2);
-        upsert(&dir, "/p/shop", RemoteServer { port: 2222, ..a.clone() }).unwrap();
-        assert_eq!(find(&dir, "/p/shop", &a.id).unwrap().port, 2222);
-        assert!(list_is_empty(&dir, "/p/other"));
-        assert_eq!(remove(&dir, "/p/shop", &a.id).unwrap().len(), 1);
-        assert!(find(&dir, "/p/shop", &a.id).is_err());
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    fn list_is_empty(dir: &Path, p: &str) -> bool {
-        list(dir, p).is_empty()
     }
 
     #[test]

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, Distro, Entry, errorText, Machine, OrbStatus, Settings } from "./api";
-import { Activity, Folder, Gear, Mark, Plus, Refresh, Server, SidebarIcon, TerminalIcon, Trash } from "./icons";
+import { Activity, Cloud, Folder, Gear, Mark, Plus, Refresh, Server, SidebarIcon, TerminalIcon, Trash } from "./icons";
 import MacTerminal from "./MacTerminal";
 import ConfirmDelete from "./ConfirmDelete";
 import PasswordField, { DEFAULT_DB_PASSWORD, validPassword } from "./PasswordField";
@@ -14,11 +14,13 @@ import SettingsPage from "./SettingsPage";
 import EnvToasts from "./EnvToasts";
 import { UpdateCard, useAppUpdate } from "./updates";
 import ServicesPage from "./ServicesPage";
+import ServersPage from "./ServersPage";
 import { applyZoom, terminalLineHeight, terminalSize, uiZoom } from "./zoom";
 import { useTheme } from "./theme";
 import "./App.css";
+import DialogClose from "./DialogClose";
 
-type Page = "machines" | "projects" | "services" | "terminal";
+type Page = "machines" | "projects" | "services" | "terminal" | "servers";
 
 export default function App() {
   const [status, setStatus] = useState<OrbStatus | null>(null);
@@ -92,7 +94,7 @@ export default function App() {
 
   const projectsOpen = ready && !!running?.length;
   useEffect(() => {
-    if (running && !running.length && page !== "machines" && page !== "terminal") setPage("machines");
+    if (running && !running.length && page !== "machines" && page !== "terminal" && page !== "servers") setPage("machines");
   }, [running, page]);
   // The machine Projects and Services work in: the managed one when it runs, else the first running one.
   const activeMachine =
@@ -130,10 +132,13 @@ export default function App() {
   const [listRequest, setListRequest] = useState(0);
   // The Mac terminal starts its first shell on the first visit, then stays mounted.
   const [termVisited, setTermVisited] = useState(false);
+  // Mounted once opened, so its terminals keep running on other pages.
+  const [serversVisited, setServersVisited] = useState(false);
   const go = (p: Page) => {
     setSettingsOpen(false);
     setPage(p);
     if (p === "terminal") setTermVisited(true);
+    if (p === "servers") setServersVisited(true);
     if (p === "machines") setManaging(null);
   };
 
@@ -197,6 +202,13 @@ export default function App() {
           >
             <Activity /> Services
           </button>
+          <button
+            className={!settingsOpen && page === "servers" ? "on" : ""}
+            title="Your remote servers, shared by every project"
+            onClick={() => go("servers")}
+          >
+            <Cloud /> Servers
+          </button>
           {ready && running && !running.length && (
             <p className="nav-note">Start a machine to open Projects and Services.</p>
           )}
@@ -237,7 +249,10 @@ export default function App() {
           {termVisited && (
             <MacTerminal visible={!settingsOpen && page === "terminal"} fontSize={termPx} lineHeight={termLh} />
           )}
-          <div className="page-body" hidden={settingsOpen || page === "terminal"}>
+          {serversVisited && (
+            <ServersPage hidden={settingsOpen || page !== "servers"} fontSize={termPx} lineHeight={termLh} />
+          )}
+          <div className="page-body" hidden={settingsOpen || page === "terminal" || page === "servers"}>
           {error && <div className="banner error">{error}</div>}
           {!status ? (
             <p className="muted">Looking for OrbStack…</p>
@@ -792,6 +807,7 @@ function CreateMachine({
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog tools-dialog" role="dialog" aria-modal="true" aria-labelledby="new-title">
+        <DialogClose onClose={() => onClose()} />
         <div>
           <h2 id="new-title">New machine</h2>
           <p className="muted">Pick the Linux system, name the machine and tick the tools to install once it's ready.</p>

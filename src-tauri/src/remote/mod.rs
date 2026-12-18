@@ -1,4 +1,4 @@
-//! Remote servers per project: SSH terminals, SFTP files, deploys and log tails.
+//! Remote servers (shared by projects): SSH terminals, SFTP files, deploys and log tails.
 
 pub mod actions;
 pub mod config;
@@ -7,6 +7,8 @@ pub mod git;
 pub mod history;
 pub mod sftp;
 pub mod shell;
+pub mod store;
+pub mod transfer;
 
 pub use conn::Remotes;
 
@@ -147,7 +149,7 @@ mod live {
         wait_for(|| tail.lock().unwrap().contains("first-line")).await;
         remotes.shell_write(id, "echo second-line >> app.log\r").unwrap();
         wait_for(|| tail.lock().unwrap().contains("second-line")).await;
-        remotes.stop_job(&actions::tail_key(&s.id));
+        remotes.stop_job(&actions::tail_key(&s.job()));
         wait_for(|| *ended.lock().unwrap()).await;
         remotes.shell_close(id);
 

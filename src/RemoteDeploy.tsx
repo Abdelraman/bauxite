@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { errorText, Project } from "./api";
+import { errorText } from "./api";
 import { Check, Pencil, Restart, Rocket, Stop } from "./icons";
 import { DeployEvent, remoteApi, RemoteServer, StepState, unknownHostKey } from "./remoteApi";
 import RemoteGitAccess from "./RemoteGitAccess";
 import { useLogTerm } from "./useLogTerm";
+import DialogClose from "./DialogClose";
 
 /** Production-looking servers ask before deploying. */
 const risky = (s: RemoteServer) => s.color === "red" || /prod|live/i.test(s.label);
 
 type Props = {
-  project: Project;
+  /** The project (its path), or { path: "" } on the Servers page. */
+  project: { path: string };
   server: RemoteServer;
   active: boolean;
   fontSize: number;
@@ -45,7 +47,8 @@ function DeployRunner({
   onEdit,
   onHostKey,
 }: {
-  project: Project;
+  /** The project (its path), or { path: "" } on the Servers page. */
+  project: { path: string };
   server: RemoteServer;
   active: boolean;
   fontSize: number;
@@ -66,7 +69,7 @@ function DeployRunner({
 
   useEffect(() => {
     const un = listen<DeployEvent>("remote-deploy", ({ payload: e }) => {
-      if (e.serverId !== server.id) return;
+      if (e.serverId !== server.id || e.project !== server.project) return;
       if (e.kind === "output") log.write(e.data);
       else if (e.kind === "step") {
         setStates((s) => Object.assign([...s], { [e.index]: e.state }));
@@ -123,7 +126,7 @@ function DeployRunner({
       <aside className="deploy-side">
         <div className="deploy-actions">
           {running ? (
-            <button className="btn" onClick={() => remoteApi.deployStop(server.id)}>
+            <button className="btn" onClick={() => remoteApi.deployStop(project.path, server.id)}>
               <Stop size={14} /> Stop
             </button>
           ) : (
@@ -183,6 +186,7 @@ function DeployRunner({
       {confirm !== null && (
         <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setConfirm(null)}>
           <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dep-title">
+            <DialogClose onClose={() => setConfirm(null)} />
             <div className={`dialog-icon env-${server.color}`}>
               <Rocket size={20} />
             </div>

@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errorText, RestartImpact, Settings, UpdateStatus } from "./api";
 import { Restart } from "./icons";
+import DialogClose from "./DialogClose";
 
 /** Bauxite's own update status, kept current by the `update-status` event. */
 export function useAppUpdate() {
@@ -98,6 +99,7 @@ function RestartDialog({
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="upd-title">
+        <DialogClose onClose={() => onCancel()} disabled={busy} />
         <div className="dialog-icon update">
           <Restart size={20} />
         </div>

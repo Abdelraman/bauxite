@@ -6,6 +6,7 @@ import { api, errorText, InstallLine, Service, ServiceAction, ServiceGroup } fro
 import { Activity, Bolt, Check, ChevronDown, Copy, Database, External, Globe, Logs, Mail, Play, Plus, Refresh, Restart, Server, Stop, Trash } from "./icons";
 import PasswordField, { DEFAULT_DB_PASSWORD, validPassword } from "./PasswordField";
 import { useRefresh } from "./useRefresh";
+import DialogClose from "./DialogClose";
 
 const GROUPS: { id: ServiceGroup; title: string; sub: string }[] = [
   { id: "database", title: "Databases", sub: "Reachable at 127.0.0.1 from your Mac and from your sites." },
@@ -779,6 +780,7 @@ function RemoveService({
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
       <div className="dialog remove-dialog" role="alertdialog" aria-modal="true" aria-labelledby="rm-title">
+        <DialogClose onClose={() => onCancel()} />
         <span className={tileClass(s.id)}>
           <ServiceIcon s={s} size={20} />
         </span>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Trash } from "./icons";
+import DialogClose from "./DialogClose";
 
 /** Asks the person to type the machine's name before deleting it for good. */
 export default function ConfirmDelete({
@@ -43,6 +44,7 @@ export default function ConfirmDelete({
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="del-title">
+        <DialogClose onClose={() => onCancel()} disabled={busy} />
         <div className="dialog-icon">
           <Trash size={20} />
         </div>
