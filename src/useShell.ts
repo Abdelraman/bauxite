@@ -5,6 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, errorText, TermOutput } from "./api";
+import { Autosuggest } from "./autosuggest";
 
 export const THEME = {
   background: "#1b1b18",
@@ -63,7 +64,10 @@ export function useShell({
   lineHeight,
   io = LOCAL_IO,
   endedText = "shell ended",
+  suggestFor,
 }: {
+  /** Suggest past commands typed in this server's terminals, as faded text after the cursor (SSH shells only: local shells have zsh's own). */
+  suggestFor?: string;
   io?: ShellIO;
   endedText?: string;
   open: (cols: number, rows: number) => Promise<number>;
@@ -93,6 +97,9 @@ export function useShell({
   openRef.current = open;
   const ioRef = useRef(io);
   ioRef.current = io;
+  const suggestRef = useRef<Autosuggest | null>(null);
+  const suggestForRef = useRef(suggestFor);
+  suggestForRef.current = suggestFor;
   const endedRef = useRef(endedText);
   endedRef.current = endedText;
 
@@ -117,6 +124,8 @@ export function useShell({
     document.fonts?.ready.then(() => !closed && fit.fit());
     termRef.current = term;
     fitRef.current = fit;
+    const suggest = suggestForRef.current ? new Autosuggest(term, suggestForRef.current) : null;
+    suggestRef.current = suggest;
     setState("starting");
     setError(null);
     setTitle("");
@@ -137,7 +146,11 @@ export function useShell({
       }
     });
 
-    const input = term.onData((d) => id !== null && io.write(id, d).catch(() => {}));
+    const input = term.onData((d) => {
+      if (id === null) return;
+      suggest?.feed(d);
+      io.write(id, d).catch(() => {});
+    });
     const titled = term.onTitleChange((t) => setTitle(t));
     // Copy on select, like iTerm: the selection goes to the clipboard when the mouse is released.
     let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -170,6 +183,7 @@ export function useShell({
         idRef.current = got;
         for (const o of early) if (o.id === got) term.write(o.data);
         early.length = 0;
+        suggest?.reset();
         setState("open");
         if (el.offsetParent !== null) term.focus();
       })
@@ -197,6 +211,8 @@ export function useShell({
       unExit.then((f) => f());
       if (id !== null) io.close(id);
       idRef.current = null;
+      suggest?.dispose();
+      suggestRef.current = null;
       term.dispose();
       termRef.current = null;
     };
@@ -209,6 +225,7 @@ export function useShell({
     term.options.fontSize = fontSize;
     term.options.lineHeight = lineHeight;
     if (host.current?.offsetParent !== null) fitRef.current?.fit();
+    suggestRef.current?.refresh();
   }, [fontSize, lineHeight]);
 
   // Coming back to the tab: refit (it had no size while hidden) and focus.

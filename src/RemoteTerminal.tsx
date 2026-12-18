@@ -26,6 +26,7 @@ export default function RemoteTerminal({
   const restartRef = useRef<() => void>(() => {});
   const { host, state, error, copied, restart } = useShell({
     io: REMOTE_IO,
+    suggestFor: server.id,
     endedText: "disconnected",
     open: async (cols, rows) => {
       try {

@@ -43,6 +43,68 @@ pub struct RemoteServer {
     pub deploy_steps: Vec<String>,
     /// Tailed by Logs, relative to `remote_path` unless absolute.
     pub log_file: String,
+    /// What the server runs, read from `/etc/os-release` on connect. Never set by the form.
+    pub os: Option<ServerOs>,
+}
+
+/// A server's operating system, from `/etc/os-release` (or `uname` where there's none).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ServerOs {
+    /// `ID`: `ubuntu`, `rhel`, `almalinux`, `rocky`, `debian`…
+    pub id: String,
+    /// `ID_LIKE`, space-separated: `rhel centos fedora`…
+    pub id_like: String,
+    /// `NAME`: `Ubuntu`, `Red Hat Enterprise Linux`…
+    pub name: String,
+    /// `VERSION_ID`: `24.04`, `9.4`…
+    pub version: String,
+    /// `PRETTY_NAME`: `Ubuntu 24.04.1 LTS`…
+    pub pretty: String,
+}
+
+/// Reads `os-release` text; with none, falls back to `uname -s` (the last line).
+pub fn parse_os_release(text: &str) -> Option<ServerOs> {
+    let mut os = ServerOs::default();
+    let mut uname = None;
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let Some((k, v)) = line.split_once('=') else {
+            uname = Some(line);
+            continue;
+        };
+        let v = v.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
+        match k.trim() {
+            "ID" => os.id = v.to_lowercase(),
+            "ID_LIKE" => os.id_like = v.to_lowercase(),
+            "NAME" => os.name = v,
+            "VERSION_ID" => os.version = v,
+            "PRETTY_NAME" => os.pretty = v,
+            _ => {}
+        }
+    }
+    if os.id.is_empty() && os.name.is_empty() {
+        let u = uname?;
+        os.id = u.to_lowercase();
+        os.name = u.to_string();
+    }
+    if os.pretty.is_empty() {
+        os.pretty = format!("{} {}", os.name, os.version).trim().to_string();
+    }
+    Some(os)
+}
+
+/// Saves the detected system for a server; gives the project's list back.
+pub fn set_os(config_dir: &Path, project: &str, id: &str, os: Option<ServerOs>) -> Result<Vec<RemoteServer>, String> {
+    let mut all = load_all(config_dir);
+    let list = all.entry(project.to_string()).or_default();
+    let slot = list.iter_mut().find(|s| s.id == id).ok_or("That server was removed")?;
+    if slot.os != os {
+        slot.os = os;
+        let out = list.clone();
+        save_all(config_dir, &all)?;
+        return Ok(out);
+    }
+    Ok(list.clone())
 }
 
 impl Default for RemoteServer {
@@ -59,6 +121,7 @@ impl Default for RemoteServer {
             remote_path: String::new(),
             deploy_steps: vec![],
             log_file: String::new(),
+            os: None,
         }
     }
 }
@@ -206,8 +269,11 @@ pub fn upsert(config_dir: &Path, project: &str, server: RemoteServer) -> Result<
     let mut server = clean(server)?;
     if server.id.is_empty() {
         server.id = new_id();
+        server.os = None;
         list.push(server.clone());
     } else if let Some(slot) = list.iter_mut().find(|s| s.id == server.id) {
+        // The system is only ever detected; it stays unless the server now points somewhere else.
+        server.os = if slot.host == server.host && slot.port == server.port { slot.os.take() } else { None };
         *slot = server.clone();
     } else {
         return Err("That server was removed".into());
@@ -231,20 +297,55 @@ pub fn remove(config_dir: &Path, project: &str, id: &str) -> Result<Vec<RemoteSe
 }
 
 // ---- Keychain ----
+//
+// Every Keychain read can make macOS ask for the login password (always, for an
+// ad-hoc signed build after an update), so each secret is read at most once per
+// launch and kept in memory. Checking whether one exists reads attributes only,
+// which never asks.
+
+fn cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
 
 pub fn set_secret(id: &str, secret: &str) -> Result<(), String> {
     security_framework::passwords::set_generic_password(KEYCHAIN_SERVICE, id, secret.as_bytes())
-        .map_err(|e| format!("Couldn't save to the Keychain: {e}"))
+        .map_err(|e| format!("Couldn't save to the Keychain: {e}"))?;
+    cache().lock().unwrap().insert(id.to_string(), secret.to_string());
+    Ok(())
 }
 
 pub fn get_secret(id: &str) -> Option<String> {
-    security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, id)
+    if let Some(s) = cache().lock().unwrap().get(id) {
+        return Some(s.clone());
+    }
+    let secret = security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, id)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty())?;
+    cache().lock().unwrap().insert(id.to_string(), secret.clone());
+    Some(secret)
+}
+
+/// Whether a secret is saved, without reading it (so macOS doesn't ask).
+pub fn has_secret(id: &str) -> bool {
+    use security_framework::item::{ItemClass, ItemSearchOptions};
+    if cache().lock().unwrap().contains_key(id) {
+        return true;
+    }
+    ItemSearchOptions::new()
+        .class(ItemClass::generic_password())
+        .service(KEYCHAIN_SERVICE)
+        .account(id)
+        .load_attributes(true)
+        .search()
+        .map(|r| !r.is_empty())
+        .unwrap_or(false)
 }
 
 pub fn delete_secret(id: &str) -> Result<(), String> {
+    cache().lock().unwrap().remove(id);
     security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, id).map_err(|e| e.to_string())
 }
 
@@ -327,6 +428,17 @@ pub fn shq(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_os_release() {
+        let os = parse_os_release("PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n").unwrap();
+        assert_eq!((os.id.as_str(), os.id_like.as_str(), os.version.as_str(), os.pretty.as_str()), ("ubuntu", "debian", "24.04", "Ubuntu 24.04.1 LTS"));
+        let os = parse_os_release("NAME='AlmaLinux'\nID='almalinux'\nVERSION_ID='9.4'\n").unwrap();
+        assert_eq!((os.id.as_str(), os.pretty.as_str()), ("almalinux", "AlmaLinux 9.4"));
+        let os = parse_os_release("FreeBSD\n").unwrap();
+        assert_eq!((os.id.as_str(), os.name.as_str()), ("freebsd", "FreeBSD"));
+        assert_eq!(parse_os_release(""), None);
+    }
 
     fn server() -> RemoteServer {
         RemoteServer {

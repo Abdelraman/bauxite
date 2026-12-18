@@ -1,7 +1,7 @@
 //! Deploys (steps run one after another, stopping at the first failure), log
 //! tails and the connection test.
 
-use super::config::{shq, RemoteServer};
+use super::config::{parse_os_release, shq, RemoteServer, ServerOs};
 use super::conn::{Conn, Remotes};
 use super::sftp::Entry;
 use crate::term::utf8_split;
@@ -202,6 +202,19 @@ impl Remotes {
             folder_ok: folder.is_some(),
             folder: folder.unwrap_or_else(|| s.remote_path.clone()),
         })
+    }
+
+    /// Reads the server's `/etc/os-release` (or `uname -s` without one).
+    pub async fn detect_os(&self, s: &RemoteServer) -> Result<Option<ServerOs>, String> {
+        let conn = self.get(s).await?;
+        let (_tx, mut stop) = watch::channel(false);
+        let mut out = String::new();
+        let cmd = "cat /etc/os-release 2>/dev/null || cat /usr/lib/os-release 2>/dev/null || uname -s";
+        let run = exec_stream(&conn, cmd, false, &mut stop, |d| out.push_str(&d));
+        tokio::time::timeout(std::time::Duration::from_secs(10), run)
+            .await
+            .map_err(|_| "The server took too long to answer".to_string())??;
+        Ok(parse_os_release(&out))
     }
 
     /// Runs the deploy steps from `from` in the background; progress comes through `emit`.

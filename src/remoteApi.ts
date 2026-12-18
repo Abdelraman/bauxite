@@ -20,7 +20,12 @@ export type RemoteServer = {
   deploySteps: string[];
   /** Relative to remotePath unless absolute. */
   logFile: string;
+  /** What it runs, detected on connect; null until then. */
+  os?: ServerOs | null;
 };
+
+/** From the server's /etc/os-release. */
+export type ServerOs = { id: string; idLike: string; name: string; version: string; pretty: string };
 
 export type SshHost = { alias: string; host: string; user: string | null; port: number | null; identityFile: string | null };
 export type RemoteTest = { system: string; folderOk: boolean; folder: string };
@@ -63,9 +68,16 @@ export const remoteApi = {
   sshConfigHosts: () => invoke<SshHost[]>("remote_ssh_config_hosts"),
   defaultSteps: () => invoke<string[]>("remote_default_steps"),
   test: (path: string, id: string) => invoke<RemoteTest>("remote_test", { path, id }),
+  detectOs: (path: string, id: string) => invoke<RemoteServer[]>("remote_detect_os", { path, id }),
   trustHost: (path: string, id: string, fingerprint: string) => invoke<void>("remote_trust_host", { path, id, fingerprint }),
 
+  disconnect: (id: string) => invoke<void>("remote_disconnect", { id }),
   shellOpen: (path: string, id: string, cols: number, rows: number) => invoke<number>("remote_shell_open", { path, id, cols, rows }),
+  /** Commands typed in the server's terminal, oldest first. */
+  history: (id: string) => invoke<string[]>("remote_history", { id }),
+  historyAdd: (id: string, command: string) => invoke<void>("remote_history_add", { id, command }),
+  /** One server's history, or every server's with no id. */
+  historyClear: (id?: string) => invoke<void>("remote_history_clear", { id: id ?? null }),
 
   list: (path: string, id: string, dir: string) => invoke<SftpListing>("sftp_list", { path, id, dir }),
   search: (path: string, id: string, dir: string, query: string) => invoke<SftpSearch>("sftp_search", { path, id, dir, query }),
@@ -104,7 +116,15 @@ export const newServer = (): RemoteServer => ({
   remotePath: "",
   deploySteps: [],
   logFile: "",
+  os: null,
 });
+
+/** `Ubuntu 24.04 LTS`, `RHEL 9.4`, `Debian 12`…: short enough for a tag. */
+export function osShort(os: ServerOs): string {
+  const name = (os.name || os.id).replace(/ GNU\/Linux$/, "").replace(/^Red Hat Enterprise Linux.*/, "RHEL");
+  const lts = /\bLTS\b/.test(os.pretty) ? "LTS" : "";
+  return [name, os.version, lts].filter(Boolean).join(" ");
+}
 
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`;

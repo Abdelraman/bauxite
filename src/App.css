@@ -1709,3 +1709,93 @@ textarea:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px 
 .project-view > .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; flex-shrink: 0; align-self: flex-start; }
 .project-view > .seg::-webkit-scrollbar { display: none; }
 .project-view > .seg button { flex-shrink: 0; }
+
+/* editable path with Tab completion */
+.crumbs { flex: 1; align-self: stretch; cursor: text; border-radius: 7px; padding: 0 2px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.crumbs::-webkit-scrollbar { display: none; }
+.crumbs:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.crumbs .crumb { flex-shrink: 0; }
+.crumbs-fill { flex: 1; min-width: 24px; align-self: stretch; }
+.path-edit { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.path-edit input {
+  width: 100%; min-width: 0; height: 32px; padding: 0 52px 0 10px;
+  font: 12.5px ui-monospace, "SF Mono", Menlo, monospace;
+}
+.path-hint {
+  position: absolute; right: 8px; pointer-events: none;
+  font: 10.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted);
+  border: 1px solid var(--line-strong); border-radius: 5px; padding: 1px 5px;
+}
+.path-spin { position: absolute; right: 10px; width: 12px; height: 12px; }
+.path-suggest {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 40; max-height: 264px; overflow-y: auto;
+  padding: 4px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper);
+  box-shadow: 0 24px 50px -18px rgba(27, 27, 24, 0.4), 0 2px 6px rgba(27, 27, 24, 0.08);
+  font: 12.5px ui-monospace, "SF Mono", Menlo, monospace; animation: menu-in 0.12s ease-out;
+}
+.path-suggest > div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 7px; cursor: default; white-space: nowrap; overflow: hidden; }
+.path-suggest > div span { overflow: hidden; text-overflow: ellipsis; }
+.path-suggest > div svg { color: var(--muted); }
+.path-suggest > div:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.path-suggest > div.on { background: color-mix(in srgb, var(--red) 12%, var(--paper)); color: var(--ink); }
+.path-suggest > div.on svg { color: var(--red-text); }
+
+/* server list: pick one to connect */
+.server-list { display: grid; gap: 10px; align-content: start; }
+.server-list-head { display: flex; align-items: center; gap: 8px; }
+.server-list-head h3 { font-size: 15px; }
+.server-row { padding: 14px 14px 14px 16px; position: relative; }
+.server-row::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--env); }
+.server-mark {
+  width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
+  background: color-mix(in srgb, var(--env) 12%, var(--paper)); color: var(--env);
+}
+.row > .server-mark svg { color: var(--env); }
+.server-os {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 560; color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.server-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.server-path { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+.server-auth { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
+.server-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 550; color: var(--green); }
+.server-live .pulse { width: 6px; height: 6px; }
+.server-list-hint { padding-left: 2px; }
+.back-servers { padding: 0 10px 0 6px; gap: 2px; }
+.server-row { cursor: default; user-select: none; -webkit-user-select: none; transition: background 0.12s; }
+.server-row:hover { background: color-mix(in srgb, var(--env) 4%, var(--paper)); }
+
+/* open servers as tabs: × closes, + opens another */
+div.server-pill { cursor: pointer; user-select: none; -webkit-user-select: none; padding-right: 6px; }
+.pill-x {
+  all: unset; cursor: pointer; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  font-size: 14px; line-height: 1; color: var(--muted); opacity: 0; transition: opacity 0.12s, background 0.12s;
+}
+.server-pill:hover .pill-x, .server-pill.on .pill-x, .pill-x:focus-visible { opacity: 1; }
+.pill-x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.pill-x:focus-visible { outline: 2px solid var(--env); }
+.server-menu-wrap { position: relative; }
+.server-add.on { color: var(--red-text); border-color: var(--red); border-style: solid; }
+.server-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 340px; max-height: 360px; overflow-y: auto;
+  padding: 5px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper);
+  box-shadow: 0 24px 50px -18px rgba(27, 27, 24, 0.4), 0 2px 6px rgba(27, 27, 24, 0.08);
+  animation: menu-in 0.12s ease-out;
+}
+.server-menu-title { padding: 6px 10px 4px; font-size: 12px; font-weight: 550; color: var(--muted); }
+.server-menu-item {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: flex-start; gap: 10px; width: 100%;
+  padding: 8px 10px; border-radius: 8px; font-size: 13.5px;
+}
+.server-menu-item .env-dot { margin-top: 6px; }
+.server-menu-item:hover, .server-menu-item:focus-visible { background: color-mix(in srgb, var(--env, var(--ink)) 8%, var(--paper)); }
+.server-menu-item.add { align-items: center; gap: 8px; color: var(--muted); font-weight: 550; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 4px; }
+.server-menu-item.add:only-child { border-top: none; margin-top: 0; border-radius: 8px; }
+.server-menu-item.add:hover { color: var(--ink); }
+.server-menu-text { display: grid; gap: 1px; min-width: 0; }
+.server-menu-name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.server-menu-tag { font-size: 11px; font-weight: 600; color: var(--red-text); background: var(--red-wash); padding: 1px 7px; border-radius: 999px; }
+.server-menu-sub { display: flex; gap: 10px; font-size: 12px; color: var(--muted); min-width: 0; }
+.server-menu-path { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* only the tab on screen shows its host, so several open servers fit on one line */
+.server-pill:not(.on) .server-host { display: none; }

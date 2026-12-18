@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AutoKind, isLaravel, Project, RustApp, Worker } from "./api";
 import { Activity, Bolt, Broadcast, ChevronLeft, Clock, Cloud, Gauge, Globe, Layers, Mail, Reveal, TerminalIcon } from "./icons";
@@ -74,6 +74,19 @@ export default function ProjectView({
   // Panes stay mounted once opened, so the shell keeps running across tab switches.
   const [seen, setSeen] = useState<Record<Tab, boolean>>({ terminal: true, queues: false, horizon: false, scheduler: false, pulse: false, reverb: false, vite: false, octane: false, mail: false, remote: false });
   const [remoteOn, setRemoteOn] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  // Keep the chosen tab in view when the tab bar is wider than the window (after every render: badges and dots change its width).
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      const bar = tabsRef.current;
+      const on = bar?.querySelector<HTMLElement>(".on");
+      if (!bar || !on) return;
+      const left = on.offsetLeft - bar.offsetLeft;
+      if (left < bar.scrollLeft) bar.scrollLeft = left - 6;
+      else if (left + on.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = left + on.offsetWidth - bar.clientWidth + 6;
+    });
+    return () => cancelAnimationFrame(id);
+  });
   const [unread, setUnread] = useState(0);
   const show = (t: Tab) => {
     setTab(t);
@@ -134,7 +147,7 @@ export default function ProjectView({
         </div>
       </header>
 
-      <div className="seg" role="tablist">
+      <div className="seg" role="tablist" ref={tabsRef}>
         <button role="tab" aria-selected={tab === "terminal"} className={tab === "terminal" ? "on" : ""} onClick={() => show("terminal")}>
           <TerminalIcon size={15} /> Terminal
         </button>

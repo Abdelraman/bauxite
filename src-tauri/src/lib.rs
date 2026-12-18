@@ -503,13 +503,15 @@ async fn remote_save(
 async fn remote_delete(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<Vec<remote::config::RemoteServer>, String> {
     let project = project_path(&app, &path)?;
     remotes.forget(&id).await;
-    remote::config::remove(&config_dir(&app)?, &project, &id)
+    let dir = config_dir(&app)?;
+    remote::history::clear(&dir, Some(&id));
+    remote::config::remove(&dir, &project, &id)
 }
 
 /// Whether a password or passphrase is saved for the server (without reading it out).
 #[tauri::command]
 async fn remote_has_secret(id: String) -> Result<bool, String> {
-    blocking(move || Ok(remote::config::get_secret(&id).is_some())).await
+    blocking(move || Ok(remote::config::has_secret(&id))).await
 }
 
 #[tauri::command]
@@ -528,10 +530,26 @@ async fn remote_test(app: AppHandle, remotes: RemotesState<'_>, path: String, id
     remotes.test(&s).await
 }
 
+/// Reads what system the (connected) server runs and saves it; gives the project's list back.
+#[tauri::command]
+async fn remote_detect_os(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<Vec<remote::config::RemoteServer>, String> {
+    let (project, s) = remote_server(&app, &path, &id)?;
+    let os = remotes.detect_os(&s).await?;
+    remote::config::set_os(&config_dir(&app)?, &project, &id, os)
+}
+
 #[tauri::command]
 fn remote_trust_host(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, fingerprint: String) -> Result<(), String> {
     let (_, s) = remote_server(&app, &path, &id)?;
     remotes.trust(&s, &fingerprint)
+}
+
+/// Ends the server's SSH connection (its terminals are closed by the UI first).
+#[tauri::command]
+async fn remote_disconnect(remotes: RemotesState<'_>, id: String) -> Result<(), String> {
+    remotes.stop_job(&remote::actions::tail_key(&id));
+    remotes.forget(&id).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -558,6 +576,25 @@ async fn remote_shell_open(
             },
         )
         .await
+}
+
+/// Commands typed in a server's terminal, oldest first (for its suggestions).
+#[tauri::command]
+fn remote_history(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    Ok(remote::history::list(&config_dir(&app)?, &id))
+}
+
+#[tauri::command]
+fn remote_history_add(app: AppHandle, id: String, command: String) -> Result<(), String> {
+    remote::history::add(&config_dir(&app)?, &id, &command);
+    Ok(())
+}
+
+/// Forgets one server's typed commands, or every server's when `id` is null.
+#[tauri::command]
+fn remote_history_clear(app: AppHandle, id: Option<String>) -> Result<(), String> {
+    remote::history::clear(&config_dir(&app)?, id.as_deref());
+    Ok(())
 }
 
 #[tauri::command]
@@ -1213,8 +1250,13 @@ pub fn run() {
             remote_ssh_config_hosts,
             remote_default_steps,
             remote_test,
+            remote_detect_os,
             remote_trust_host,
+            remote_disconnect,
             remote_shell_open,
+            remote_history,
+            remote_history_add,
+            remote_history_clear,
             remote_shell_write,
             remote_shell_resize,
             remote_shell_close,

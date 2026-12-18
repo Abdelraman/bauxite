@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { errorText, Project } from "./api";
 import { ArrowUp, Download, FileIcon, Folder, FolderPlus, Pencil, Refresh, Search, Trash, Upload } from "./icons";
+import RemotePathBar from "./RemotePathBar";
 import { formatBytes, randomId, remoteApi, RemoteServer, SftpEntry, Transfer, unknownHostKey } from "./remoteApi";
 
 const fmtDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -15,12 +16,6 @@ function parent(p: string) {
 }
 
 const join = (dir: string, name: string) => (dir.endsWith("/") ? dir + name : `${dir}/${name}`);
-
-/** Breadcrumb parts of an absolute path: ["/", "/var", "/var/www"…]. */
-function crumbs(p: string) {
-  const parts = p.split("/").filter(Boolean);
-  return [{ name: "/", path: "/" }, ...parts.map((name, i) => ({ name, path: "/" + parts.slice(0, i + 1).join("/") }))];
-}
 
 function mode(m: number, dir: boolean) {
   const r = (b: number) => (m & (4 << b) ? "r" : "-") + (m & (2 << b) ? "w" : "-") + (m & (1 << b) ? "x" : "-");
@@ -58,11 +53,12 @@ export default function RemoteFiles({
   const [searching, setSearching] = useState(false);
   const searchSeq = useRef(0);
   const searchBox = useRef<HTMLInputElement>(null);
+  const [editPath, setEditPath] = useState(0);
   const dirRef = useRef(dir);
   dirRef.current = dir;
 
   const load = useCallback(
-    async (path: string) => {
+    async (path: string, select?: string) => {
       setLoading(true);
       setError(null);
       try {
@@ -73,7 +69,9 @@ export default function RemoteFiles({
         setQuery("");
         setDir(l.path);
         setEntries(l.entries);
-        setSelected(new Set());
+        const picked = select ? l.entries.find((e) => e.name === select)?.path : undefined;
+        setSelected(new Set(picked ? [picked] : []));
+        if (picked) requestAnimationFrame(() => document.querySelector(`[data-path="${CSS.escape(picked)}"]`)?.scrollIntoView({ block: "center" }));
       } catch (e) {
         const msg = errorText(e);
         const hk = unknownHostKey(msg);
@@ -140,10 +138,14 @@ export default function RemoteFiles({
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "f" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      if (e.key === "f") {
         e.preventDefault();
         searchBox.current?.focus();
         searchBox.current?.select();
+      } else if (e.key === "l") {
+        e.preventDefault();
+        setEditPath((n) => n + 1);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -228,21 +230,16 @@ export default function RemoteFiles({
   return (
     <div className={`files env-${server.color}`} onKeyDown={onKey} tabIndex={-1}>
       <div className="files-bar">
-        <button className="btn icon ghost" title="Up one folder (⌘↑)" disabled={!dir || dir === "/"} onClick={() => dir && load(parent(dir))}>
+        <button className="btn icon ghost" title="Up one folder (⌘↑). ⌘L types a path." disabled={!dir || dir === "/"} onClick={() => dir && load(parent(dir))}>
           <ArrowUp size={15} />
         </button>
-        <nav className="crumbs" aria-label="Folder">
-          {dir &&
-            crumbs(dir).map((c, i, all) => (
-              <span key={c.path} className="crumb">
-                {i > 1 && <span className="crumb-sep">/</span>}
-                <button className={i === all.length - 1 ? "here" : ""} onClick={() => load(c.path)}>
-                  {c.name}
-                </button>
-              </span>
-            ))}
-        </nav>
-        <span className="spacer" />
+        <RemotePathBar
+          dir={dir}
+          entries={entries}
+          focusKey={editPath}
+          listDir={(d) => remoteApi.list(project.path, server.id, d).then((l) => l.entries)}
+          onNavigate={(path, select) => load(path, select)}
+        />
         <label className={`files-search ${query ? "has" : ""}`} title="Search (⌘F). Enter searches subfolders too.">
           {searching ? <span className="spinner" /> : <Search size={14} />}
           <input
@@ -338,6 +335,7 @@ export default function RemoteFiles({
         {shown.map((e) => (
           <div
             key={e.path}
+            data-path={e.path}
             role="row"
             tabIndex={0}
             aria-selected={selected.has(e.path)}
