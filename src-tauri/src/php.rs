@@ -36,7 +36,7 @@ pub const POOL_SED: [&str; 2] = [
 ];
 
 /// Brings every installed FPM version up to date and stops the ones no site
-/// uses. Args: the ini, then the two pool sed expressions.
+/// uses. Args: the ini, the two pool sed expressions, then `INI_PATH`.
 ///
 /// - Writes the ini into versions that lack it (or have an older one).
 /// - Switches pools still on `dynamic`/`static` to `ondemand`.
@@ -47,15 +47,15 @@ pub const POOL_SED: [&str; 2] = [
 ///   is applied again). Making a version the default starts it again.
 ///
 /// Last line: `OK tuned=<v,v> stopped=<v,v>` (empty lists when nothing changed).
-const ENSURE_SCRIPT: &str = r#"want="$1"; sed1="$2"; sed2="$3"
+const ENSURE_SCRIPT: &str = r#"want="$1"; sed1="$2"; sed2="$3"; ini="$4"
 sudo -n true 2>/dev/null || { echo NO_SUDO; exit 0; }
 tuned=""
 for d in /etc/php/*/fpm; do
     [ -d "$d" ] || continue
     v="${d#/etc/php/}"; v="${v%%/*}"
     changed=0
-    f="$d/conf.d/99-bauxite.ini"
-    if [ -d "$d/conf.d" ] && [ "$(cat "$f" 2>/dev/null)" != "$want" ]; then
+    f="$d/$ini"
+    if [ -d "${f%/*}" ] && [ "$(cat "$f" 2>/dev/null)" != "$want" ]; then
         printf '%s\n' "$want" | sudo tee "$f" >/dev/null
         changed=1
     fi
@@ -103,7 +103,7 @@ pub struct Ensured {
 }
 
 fn parse(out: &str) -> Result<Ensured, String> {
-    let last = out.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("");
+    let last = out.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
     if last == "NO_SUDO" {
         return Err("Bauxite needs passwordless sudo in the machine to tune PHP".into());
     }
@@ -120,7 +120,7 @@ fn parse(out: &str) -> Result<Ensured, String> {
 /// Makes sure every PHP version in the machine has the tuning and that only
 /// the versions in use run. Returns what it changed (empty on a second run).
 pub fn ensure_tuning(machine: &str) -> Result<Ensured, String> {
-    parse(&orb::run_script(machine, ENSURE_SCRIPT, &[TUNING_INI, POOL_SED[0], POOL_SED[1]])?)
+    parse(&orb::run_script(machine, ENSURE_SCRIPT, &[TUNING_INI, POOL_SED[0], POOL_SED[1], INI_PATH])?)
 }
 
 #[cfg(test)]
