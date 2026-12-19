@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, AUTOSTART_IDLE_MIN, errorText, NavLayout, Settings, Theme, TERMINAL_FONT, TERMINAL_LINE_HEIGHT, UI_FONT } from "./api";
-import { Minus, Monitor, Moon, Plus, SidebarIcon, Sun, TopbarIcon } from "./icons";
+import { api, AUTOSTART_IDLE_MIN, errorText, Settings, Theme, TERMINAL_FONT, TERMINAL_LINE_HEIGHT, UI_FONT } from "./api";
+import { Minus, Monitor, Moon, Plus, Sun } from "./icons";
 import SitesCard from "./SitesCard";
 import { terminalLineHeight, terminalSize, uiSize, uiZoom } from "./zoom";
 import { UpdatesSettings, useAppUpdate } from "./updates";
@@ -88,19 +88,6 @@ export default function SettingsPage({
       flashSaved();
     } catch (e) {
       onSettings({ ...settings, autoUpdate: !on });
-      setError(`Couldn't save: ${errorText(e)}`);
-    }
-  };
-
-  const setNavLayout = async (layout: NavLayout) => {
-    const before = settings.navLayout;
-    if (layout === before) return;
-    onSettings({ ...settings, navLayout: layout });
-    try {
-      onSettings(await api.setNavLayout(layout));
-      flashSaved();
-    } catch (e) {
-      onSettings({ ...settings, navLayout: before });
       setError(`Couldn't save: ${errorText(e)}`);
     }
   };
@@ -200,30 +187,6 @@ export default function SettingsPage({
                 aria-checked={settings.theme === value}
                 className={settings.theme === value ? "on" : ""}
                 onClick={() => setTheme(value)}
-              >
-                {icon} {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="setting setting-split">
-          <div className="setting-text">
-            <div className="setting-name">Menu</div>
-            <p className="setting-sub">A sidebar on the left, or a bar across the top of the window.</p>
-          </div>
-          <div className="seg layout-seg" role="radiogroup" aria-label="Menu layout">
-            {(
-              [
-                ["side", "Sidebar", <SidebarIcon key="s" size={15} />],
-                ["top", "Top bar", <TopbarIcon key="t" size={15} />],
-              ] as const
-            ).map(([value, label, icon]) => (
-              <button
-                key={value}
-                role="radio"
-                aria-checked={settings.navLayout === value}
-                className={settings.navLayout === value ? "on" : ""}
-                onClick={() => setNavLayout(value)}
               >
                 {icon} {label}
               </button>

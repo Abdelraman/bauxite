@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import BrandBanner from "./BrandBanner";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, Distro, Entry, errorText, Machine, OrbStatus, Settings } from "./api";
@@ -11,6 +12,7 @@ import MachineStats from "./MachineStats";
 import { useRefresh } from "./useRefresh";
 import Projects from "./Projects";
 import SettingsPage from "./SettingsPage";
+import QuickOpen, { Command } from "./QuickOpen";
 import EnvToasts from "./EnvToasts";
 import { UpdateCard, useAppUpdate } from "./updates";
 import ServicesPage from "./ServicesPage";
@@ -25,8 +27,8 @@ type Page = "machines" | "projects" | "services" | "terminal" | "servers";
 export default function App() {
   const [status, setStatus] = useState<OrbStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Opens on Projects; falls back to Machines below when no machine is running.
-  const [page, setPage] = useState<Page>("projects");
+  // Always opens on Machines, the brand banner's home; Projects (and its open tabs) is one click away.
+  const [page, setPage] = useState<Page>("machines");
   // Settings shows over the current page, which stays mounted so open terminals keep running.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -46,7 +48,7 @@ export default function App() {
 
   useEffect(() => {
     refresh();
-    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, navLayout: "side", theme: "system" }));
+    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, theme: "system" }));
   }, [refresh]);
 
   // While OrbStack is missing, keep checking so the screen moves on once it's installed.
@@ -116,17 +118,46 @@ export default function App() {
   };
 
   // ⌘P (or ⌘K) anywhere in the app opens the project search; picking a project shows its page.
+  // ⌘⇧P opens the same palette on its commands. With no machine running there are no
+  // projects, so the app shows a commands-only palette of its own.
   const [searchRequest, setSearchRequest] = useState(0);
+  const [commandRequest, setCommandRequest] = useState(0);
+  const [commandsOpen, setCommandsOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return;
-      if (e.key !== "p" && e.key !== "k") return;
+      if (!e.metaKey || e.altKey || e.ctrlKey) return;
+      const key = e.key.toLowerCase();
+      if (e.shiftKey) {
+        if (key !== "p") return;
+        e.preventDefault();
+        if (projectsOpen) setCommandRequest((n) => n + 1);
+        else setCommandsOpen(true);
+        return;
+      }
+      if (key !== "p" && key !== "k") return;
       e.preventDefault(); // never the webview's print dialog
       if (projectsOpen) setSearchRequest((n) => n + 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [projectsOpen]);
+
+  // ⌘, opens Settings, like every Mac app. The native menu item sends "open-settings";
+  // the key listener covers the browser preview, where there is no menu.
+  useEffect(() => {
+    const open = () => setSettingsOpen(true);
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || e.key !== ",") return;
+      e.preventDefault();
+      open();
+    };
+    window.addEventListener("keydown", onKey);
+    const un = listen("open-settings", open);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      un.then((f) => f());
+    };
+  }, []);
 
   // Clicking Projects while it already shows takes an open project back to the list.
   const [listRequest, setListRequest] = useState(0);
@@ -142,31 +173,49 @@ export default function App() {
     if (p === "machines") setManaging(null);
   };
 
+  // ⌘⇧P: the sidebar's pages and Settings, in sidebar order.
+  const onPage = (p: Page) => !settingsOpen && page === p;
+  const commands: Command[] = [
+    ...(ready ? [{ id: "machines", label: "Machines", icon: <Server />, current: onPage("machines"), run: () => go("machines") }] : []),
+    ...(projectsOpen
+      ? [{
+          id: "projects", label: "Projects", icon: <Folder />, current: onPage("projects"),
+          run: () => {
+            if (onPage("projects")) setListRequest((n) => n + 1);
+            go("projects");
+          },
+        }]
+      : []),
+    { id: "terminal", label: "Terminal", icon: <TerminalIcon />, current: onPage("terminal"), run: () => go("terminal") },
+    ...(projectsOpen ? [{ id: "services", label: "Services", icon: <Activity />, current: onPage("services"), run: () => go("services") }] : []),
+    { id: "servers", label: "Servers", icon: <Cloud />, current: onPage("servers"), run: () => go("servers") },
+    { id: "settings", label: "Settings", icon: <Gear />, keys: "⌘,", current: settingsOpen, run: () => setSettingsOpen(true) },
+  ];
+
   // The menu sits in a sidebar unless Settings → Appearance puts it in a bar across the top; hiding only applies to the sidebar.
-  const top = settings?.navLayout === "top";
-  const side = useSidebar(!top);
+  const side = useSidebar();
 
   return (
-    <div className={`shell ${top ? "nav-top" : ""} ${side.collapsed ? "side-collapsed" : ""} ${side.peek ? "side-peek" : ""}`}>
+    <div className={`shell ${side.collapsed ? "side-collapsed" : ""} ${side.peek ? "side-peek" : ""}`}>
       {side.collapsed && <div className="side-hotzone" onMouseEnter={side.show} aria-hidden="true" />}
       <aside
         className="sidebar"
         onMouseEnter={side.show}
         onMouseLeave={side.hide}
-        {...(top ? { "data-tauri-drag-region": true } : {})}
       >
         <div className="drag" data-tauri-drag-region />
         <div className="brand" data-tauri-drag-region>
           <Mark />
           <span>Bauxite</span>
-          {!top && <button
+          <button
             className="side-toggle"
             onClick={side.toggle}
             title={side.collapsed ? "Keep the sidebar open (⌘\\)" : "Hide the sidebar (⌘\\)"}
             aria-label={side.collapsed ? "Keep the sidebar open" : "Hide the sidebar"}
           >
             <SidebarIcon size={17} />
-          </button>}
+          </button>
+          <p className="brand-tag" data-tauri-drag-region>Raw Linux power, refined for your Mac.</p>
         </div>
         <nav className="nav">
           <button
@@ -215,7 +264,7 @@ export default function App() {
         </nav>
         <UpdateCard status={update} />
         <nav className="nav nav-bottom">
-          <button className={settingsOpen ? "on" : ""} onClick={() => setSettingsOpen(true)}>
+          <button className={settingsOpen ? "on" : ""} title="Settings (⌘,)" onClick={() => setSettingsOpen(true)}>
             <Gear /> Settings
           </button>
         </nav>
@@ -268,11 +317,13 @@ export default function App() {
                   and open terminals keep running. */}
               {projectsOpen && (
                 <Projects
-                  hidden={page !== "projects"}
+                  hidden={settingsOpen || page !== "projects"}
                   settings={settings}
                   onSettings={setSettings}
                   machine={activeMachine}
                   searchRequest={searchRequest}
+                  commandRequest={commandRequest}
+                  commands={commands}
                   listRequest={listRequest}
                   onShow={() => go("projects")}
                 />
@@ -299,6 +350,19 @@ export default function App() {
         </div>
       </main>
       <EnvToasts />
+      {commandsOpen && !projectsOpen && (
+        <QuickOpen
+          projects={null}
+          commands={commands}
+          startInCommands
+          recent={[]}
+          kindLabel={() => ""}
+          onPick={() => {}}
+          onAllProjects={() => {}}
+          onVisit={() => {}}
+          onClose={() => setCommandsOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -519,6 +583,7 @@ function Machines({
           }}
         />
       )}
+      <BrandBanner />
       <header className="page-head">
         <div>
           <h1>Machines</h1>
@@ -935,9 +1000,9 @@ const SIDEBAR_KEY = "bauxite.sidebarCollapsed";
  * The sidebar can be hidden (button or ⌘\); while hidden, touching the window's
  * left edge slides it in over the page, and it slides away when the mouse leaves.
  */
-function useSidebar(enabled: boolean) {
+function useSidebar() {
   const [hidden, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
-  const collapsed = enabled && hidden;
+  const collapsed = hidden;
   const [peek, setPeek] = useState(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -953,14 +1018,14 @@ function useSidebar(enabled: boolean) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (enabled && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key === "\\") {
+      if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key === "\\") {
         e.preventDefault();
         toggle();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, enabled]);
+  }, [toggle]);
 
   const show = useCallback(() => {
     clearTimeout(leave.current);

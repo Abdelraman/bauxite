@@ -56,13 +56,6 @@ export const SidebarIcon = ({ size }: P) => (
   </svg>
 );
 
-export const TopbarIcon = ({ size }: P) => (
-  <svg {...base(size)}>
-    <rect x="3" y="4" width="18" height="16" rx="3" />
-    <path d="M3 9.5h18" />
-  </svg>
-);
-
 export const Sun = ({ size }: P) => (
   <svg {...base(size)}>
     <circle cx="12" cy="12" r="4" />

@@ -37,9 +37,6 @@ pub struct Settings {
     /// Download new Bauxite versions in the background, ready to install on restart.
     #[serde(default = "yes")]
     pub auto_update: bool,
-    /// Where the app's menu sits: `side` (a sidebar on the left) or `top` (a bar across the window).
-    #[serde(default = "side")]
-    pub nav_layout: String,
     /// Colours: `system` (follow macOS), `light` or `dark`.
     #[serde(default = "system")]
     pub theme: String,
@@ -54,18 +51,6 @@ pub fn check_theme(v: &str) -> Result<String, String> {
     match v {
         "system" | "light" | "dark" => Ok(v.to_string()),
         _ => Err(format!("Unknown theme: {v}")),
-    }
-}
-
-fn side() -> String {
-    "side".into()
-}
-
-/// The menu layouts the UI knows.
-pub fn check_nav_layout(v: &str) -> Result<String, String> {
-    match v {
-        "side" | "top" => Ok(v.to_string()),
-        _ => Err(format!("Unknown menu layout: {v}")),
     }
 }
 
@@ -88,7 +73,6 @@ impl Default for Settings {
             auto_config_cache: true,
             sites_enabled: false,
             auto_update: true,
-            nav_layout: side(),
             theme: system(),
         }
     }
@@ -211,7 +195,6 @@ mod tests {
             auto_config_cache: false,
             sites_enabled: true,
             auto_update: false,
-            nav_layout: "top".into(),
             theme: "dark".into(),
         };
         save(&dir, &s).unwrap();

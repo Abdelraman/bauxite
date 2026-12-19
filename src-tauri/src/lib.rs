@@ -323,9 +323,11 @@ async fn projects_scan(app: AppHandle) -> Result<Vec<Project>, String> {
 // ---- Menu ----
 
 const CLOSE_TAB: &str = "close-tab";
+const OPEN_SETTINGS: &str = "open-settings";
 
 /// Tauri's default macOS menu, except ⌘W is "Close Tab" (the page closes its
-/// current terminal tab) instead of "Close Window", which would quit the app.
+/// current terminal tab) instead of "Close Window", which would quit the app,
+/// and the app menu has "Settings…" on ⌘, like every Mac app.
 fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem as P, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
     let name = app.package_info().name.clone();
@@ -343,6 +345,8 @@ fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
                 true,
                 &[
                     &P::about(app, None, Some(about))?,
+                    &P::separator(app)?,
+                    &MenuItem::with_id(app, OPEN_SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?,
                     &P::separator(app)?,
                     &P::services(app, None)?,
                     &P::separator(app)?,
@@ -1336,15 +1340,6 @@ fn settings_set_auto_update(app: AppHandle, on: bool) -> Result<Settings, String
 }
 
 #[tauri::command]
-fn settings_set_nav_layout(app: AppHandle, layout: String) -> Result<Settings, String> {
-    let dir = config_dir(&app)?;
-    let mut s = settings::load(&dir);
-    s.nav_layout = settings::check_nav_layout(&layout)?;
-    settings::save(&dir, &s)?;
-    Ok(s)
-}
-
-#[tauri::command]
 fn settings_set_theme(app: AppHandle, theme: String) -> Result<Settings, String> {
     let dir = config_dir(&app)?;
     let mut s = settings::load(&dir);
@@ -1426,6 +1421,8 @@ pub fn run() {
         .on_menu_event(|app, event| {
             if event.id() == CLOSE_TAB {
                 let _ = app.emit("close-tab", ());
+            } else if event.id() == OPEN_SETTINGS {
+                let _ = app.emit("open-settings", ());
             }
         })
         .manage(auto)
@@ -1531,7 +1528,6 @@ pub fn run() {
             settings_set_service_disabled,
             settings_set_auto_config_cache,
             settings_set_auto_update,
-            settings_set_nav_layout,
             settings_set_theme,
             update_status,
             update_check,

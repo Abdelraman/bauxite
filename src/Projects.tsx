@@ -7,7 +7,7 @@ import { terminalLineHeight, terminalSize, uiZoom } from "./zoom";
 import { api, AutoKind, errorText, Project, ProjectKind, RustApp, Settings, Worker } from "./api";
 import { Close, Folder, Grid, Plus, Refresh, Reveal, Stop } from "./icons";
 import { useRefresh } from "./useRefresh";
-import QuickOpen from "./QuickOpen";
+import QuickOpen, { Command } from "./QuickOpen";
 import ProjectView from "./ProjectView";
 import TechLogo from "./TechLogo";
 import { Globe, Search } from "./icons";
@@ -56,6 +56,8 @@ export default function Projects({
   machine,
   hidden = false,
   searchRequest = 0,
+  commandRequest = 0,
+  commands = [],
   listRequest = 0,
   onShow,
 }: {
@@ -63,6 +65,10 @@ export default function Projects({
   hidden?: boolean;
   /** Bumped by the app-wide ⌘P shortcut: opens the project search over whatever page is showing. */
   searchRequest?: number;
+  /** Bumped by ⌘⇧P: opens the same palette in commands mode. */
+  commandRequest?: number;
+  /** The app's commands, searched after ">". */
+  commands?: Command[];
   /** Bumped when Projects is picked in the sidebar while showing: back to the list. */
   listRequest?: number;
   /** Brings the Projects page to the front (after a project is picked from the search elsewhere). */
@@ -75,7 +81,7 @@ export default function Projects({
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dir = settings?.projectsDir ?? null;
-  const [searching, setSearching] = useState(false);
+  const [searching, setSearching] = useState<false | "projects" | "commands">(false);
   // The project picked in the search: scrolled to and highlighted for a moment.
   const [flash, setFlash] = useState<string | null>(null);
   // Each opened project gets a tab; `active` is the one showing (null: the All projects list).
@@ -205,8 +211,11 @@ export default function Projects({
 
   // The app-wide ⌘P opens the search, whichever page is showing.
   useEffect(() => {
-    if (searchRequest) setSearching(true);
+    if (searchRequest) setSearching("projects");
   }, [searchRequest]);
+  useEffect(() => {
+    if (commandRequest) setSearching("commands");
+  }, [commandRequest]);
 
   // Projects picked in the sidebar while it shows: back to the All projects list, like Back.
   useEffect(() => {
@@ -291,10 +300,13 @@ export default function Projects({
 
   // Portaled to the body so it shows over any page, even while this one is hidden.
   const palette =
-    searching && projects
+    searching && (projects || searching === "commands")
       ? createPortal(
           <QuickOpen
+            key={searching}
             projects={projects}
+            commands={commands}
+            startInCommands={searching === "commands"}
             recent={recent}
             kindLabel={(p) => KIND_LABEL[p.kind]}
             onPick={(p) => {
@@ -353,7 +365,7 @@ export default function Projects({
                 </div>
               );
             })}
-            <button className="ptab-new" title="Open a project (⌘P)" aria-label="Open a project" onClick={() => setSearching(true)} disabled={!projects.length}>
+            <button className="ptab-new" title="Open a project (⌘P)" aria-label="Open a project" onClick={() => setSearching("projects")} disabled={!projects.length}>
               <Plus size={15} />
             </button>
           </div>,
@@ -400,7 +412,7 @@ export default function Projects({
         </div>
         <div className="actions">
           {dir && (
-            <button className="btn search-btn" onClick={() => setSearching(true)} disabled={!projects?.length}>
+            <button className="btn search-btn" onClick={() => setSearching("projects")} disabled={!projects?.length}>
               <Search /> Search <kbd>⌘P</kbd>
             </button>
           )}
