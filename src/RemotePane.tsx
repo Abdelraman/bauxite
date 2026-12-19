@@ -13,12 +13,28 @@ import DialogClose from "./DialogClose";
 type Sub = "terminal" | "files" | "deploy" | "logs";
 const SUBS: { id: Sub; label: string; icon: typeof TerminalIcon }[] = [
   { id: "terminal", label: "Terminal", icon: TerminalIcon },
-  { id: "files", label: "Files", icon: Folder },
   { id: "deploy", label: "Deploy", icon: Rocket },
+  { id: "files", label: "Files", icon: Folder },
   { id: "logs", label: "Logs", icon: Logs },
 ];
 
 type HostKeyAsk = { server: RemoteServer; fingerprint: string; algorithm: string; retry: () => void };
+
+// The sub-tab last used in each project ("" for the Servers page), so opening a server lands there again.
+const SUB_KEY = "bauxite.remoteSub";
+const lastSub = (path: string, allowed: Sub[]): Sub => {
+  try {
+    const v = JSON.parse(localStorage.getItem(SUB_KEY) ?? "{}")[path];
+    if (allowed.includes(v)) return v;
+  } catch {}
+  return "terminal";
+};
+const saveSub = (path: string, sub: Sub) => {
+  try {
+    const all = JSON.parse(localStorage.getItem(SUB_KEY) ?? "{}");
+    localStorage.setItem(SUB_KEY, JSON.stringify({ ...all, [path]: sub }));
+  } catch {}
+};
 
 const AUTH_LABEL = { agent: "SSH keys", key: "Private key", password: "Password" } as const;
 
@@ -51,7 +67,7 @@ export default function RemotePane({
   const [linking, setLinking] = useState(false);
   // Nothing connects until a server is picked from the list.
   const [current, setCurrent] = useState<string | null>(null);
-  const [sub, setSub] = useState<Sub>("terminal");
+  const [sub, setSub] = useState<Sub>(() => lastSub(path, subs.map((t) => t.id)));
   // Every server and sub-tab opened so far stays mounted, so shells and transfers survive switching.
   const [seen, setSeen] = useState<Record<string, Sub[]>>({});
   const [form, setForm] = useState<{ server: RemoteServer | null } | null>(null);
@@ -106,6 +122,7 @@ export default function RemotePane({
 
   useEffect(() => {
     if (!server) return;
+    saveSub(path, sub);
     setSeen((s) => (s[server.id]?.includes(sub) ? s : { ...s, [server.id]: [...(s[server.id] ?? []), sub] }));
   }, [server?.id, sub]);
 
@@ -113,7 +130,7 @@ export default function RemotePane({
     setMenu(false);
     setCurrent(id);
     setOrder((o) => (o.includes(id) ? o : [...o, id]));
-    setSub((t) => (seen[id] ? t : "terminal"));
+    setSub((t) => (seen[id] ? t : lastSub(path, subs.map((x) => x.id))));
   };
 
   /** Every way of opening a server goes through here: red servers ask first (unless already open). */
