@@ -510,6 +510,15 @@ fn remote_reorder(app: AppHandle, path: String, ids: Vec<String>) -> Result<Vec<
     })
 }
 
+/// Changes a server's colour; an open session stays open. Gives the list back.
+#[tauri::command]
+fn remote_set_color(app: AppHandle, path: String, id: String, color: String) -> Result<Vec<remote::config::RemoteServer>, String> {
+    let scope = remote_scope(&app, &path)?;
+    let dir = config_dir(&app)?;
+    remote::store::edit(&dir, |st| st.set_color(&id, &color))?;
+    Ok(remote_list(&remote::store::load(&dir), &scope))
+}
+
 /// Every server, with the projects that use it (the Servers page).
 #[tauri::command]
 fn remote_all_servers(app: AppHandle) -> Result<Vec<remote::store::ServerUse>, String> {
@@ -1437,6 +1446,7 @@ pub fn run() {
             remote_servers,
             remote_all_servers,
             remote_reorder,
+            remote_set_color,
             remote_export,
             remote_import_preview,
             remote_import,

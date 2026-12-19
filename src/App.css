@@ -2003,6 +2003,9 @@ div.server-pill { cursor: pointer; user-select: none; -webkit-user-select: none;
 }
 .ctx-menu > button > svg { color: var(--muted); }
 .ctx-menu > button:hover, .ctx-menu > button:focus-visible { background: color-mix(in srgb, var(--ink) 6%, var(--paper)); }
+.ctx-colors { display: flex; gap: 9px; padding: 4px 10px 9px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.ctx-colors .swatch { width: 16px; height: 16px; }
+.ctx-colors .swatch:hover:not(.on) { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px color-mix(in srgb, var(--env) 50%, transparent); }
 .ctx-x { width: 14px; text-align: center; font-size: 16px; line-height: 1; color: var(--muted); }
 
 /* reordering a project's servers by dragging the grip */

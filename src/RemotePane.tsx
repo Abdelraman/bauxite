@@ -293,8 +293,21 @@ export default function RemotePane({
   const openCtx = (e: React.MouseEvent, s: RemoteServer) => {
     e.preventDefault();
     setMenu(false);
-    // Kept inside the window: the menu is about 220 × 140.
-    setCtx({ x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 150), server: s });
+    // Kept inside the window: the menu is about 220 × 180.
+    setCtx({ x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 190), server: s });
+  };
+
+  // From the right-click menu: recolour at once, keeping any open session.
+  const recolor = (s: RemoteServer, c: RemoteColor) => {
+    if (s.color === c) return;
+    const paint = <T extends RemoteServer>(xs: T[]) => xs.map((x) => (x.id === s.id ? { ...x, color: c } : x));
+    setServers((xs) => xs && paint(xs));
+    setAll(paint);
+    setCtx((m) => m && { ...m, server: { ...m.server, color: c } });
+    remoteApi.setColor(path, s.id, c).catch((e) => {
+      setError(errorText(e));
+      reload();
+    });
   };
 
   const ctxMenu = ctx && (
@@ -302,6 +315,20 @@ export default function RemotePane({
       <div className={`ctx-title env-${ctx.server.color}`}>
         <span className="env-dot" />
         {ctx.server.label}
+      </div>
+      <div className="ctx-colors" role="radiogroup" aria-label="Colour">
+        {REMOTE_COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={ctx.server.color === c}
+            aria-label={c}
+            title={c[0].toUpperCase() + c.slice(1)}
+            className={`swatch env-${c} ${ctx.server.color === c ? "on" : ""}`}
+            onClick={() => recolor(ctx.server, c)}
+          />
+        ))}
       </div>
       <button
         role="menuitem"

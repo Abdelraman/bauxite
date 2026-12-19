@@ -114,6 +114,8 @@ export const remoteApi = {
   servers: (path: string) => invoke<RemoteServer[]>("remote_servers", { path }),
   /** Saves the order of the project's servers. */
   reorder: (path: string, ids: string[]) => invoke<RemoteServer[]>("remote_reorder", { path, ids }),
+  /** Recolours a server (everywhere it's used) without testing or reconnecting. */
+  setColor: (path: string, id: string, color: RemoteColor) => invoke<RemoteServer[]>("remote_set_color", { path, id, color }),
   /** Every server, with the projects that use it. */
   allServers: () => invoke<ServerUse[]>("remote_all_servers"),
   /**

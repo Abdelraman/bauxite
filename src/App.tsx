@@ -46,7 +46,7 @@ export default function App() {
 
   useEffect(() => {
     refresh();
-    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, navLayout: "side", theme: "system" }));
+    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, navLayout: "top", theme: "system" }));
   }, [refresh]);
 
   // While OrbStack is missing, keep checking so the screen moves on once it's installed.

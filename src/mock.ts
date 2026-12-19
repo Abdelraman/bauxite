@@ -109,7 +109,7 @@ let mailEnv = { hasEnv: true, mailer: "log", host: "127.0.0.1", port: "2525", us
 
 /** Auto-start leaves these alone unless turned on per project. */
 const OPT_IN = ["reverb", "queue", "scheduler", "pulse", "vite", "octane"];
-let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: { laravel: ["php artisan migrate:fresh --seed", "npm run dev"], "laravel-rust": ["cargo run"] } as Record<string, string[]>, uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, enabledServices: { "/Users/you/www/dine": ["vite"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites"), navLayout: (q.has("topnav") ? "top" : "side") as "side" | "top", theme: (q.get("theme") ?? "system") as "system" | "light" | "dark" };
+let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: { laravel: ["php artisan migrate:fresh --seed", "npm run dev"], "laravel-rust": ["cargo run"] } as Record<string, string[]>, uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, enabledServices: { "/Users/you/www/dine": ["vite"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites"), navLayout: (q.has("sidenav") ? "side" : "top") as "side" | "top", theme: (q.get("theme") ?? "system") as "system" | "light" | "dark" };
 
 // Auto-start: dine was opened a few minutes ago, so its services run.
 const AUTO: [string, string, string][] = [
@@ -316,6 +316,7 @@ export function installMocks() {
         }
         // ---- remote servers (?noremote: none yet) ----
         case "remote_servers": return remoteServers;
+        case "remote_all_servers": return remoteServers.map((x) => ({ ...x, projects: ["/Users/you/www/dine"], waiting: [] }));
         case "remote_has_secret": return true;
         case "remote_ssh_config_hosts": return [{ alias: "shop-prod", host: "203.0.113.24", user: "forge", port: null, identityFile: "~/.ssh/forge" }];
         case "remote_default_steps": return ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", "php artisan queue:restart", ...(args.octane ? ["php artisan octane:reload"] : [])];
@@ -324,6 +325,7 @@ export function installMocks() {
           remoteServers = remoteServers.some((x) => x.id === srv.id) ? remoteServers.map((x) => (x.id === srv.id ? srv : x)) : [...remoteServers, srv];
           return { server: srv, servers: remoteServers };
         }
+        case "remote_set_color": return (remoteServers = remoteServers.map((x) => (x.id === args.id ? { ...x, color: args.color } : x)));
         case "remote_delete": return (remoteServers = remoteServers.filter((x) => x.id !== args.id));
         case "remote_test": await sleep(700); return { system: "Linux 6.8.0-49-generic", folderOk: true, folder: "/home/forge/shop" };
         case "remote_detect_os": return remoteServers;

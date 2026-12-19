@@ -230,6 +230,16 @@ impl Store {
         }
     }
 
+    /// Recolours a server everywhere it's used (no reconnect, no test).
+    pub fn set_color(&mut self, id: &str, color: &str) -> Result<(), String> {
+        if !super::config::COLORS.contains(&color) {
+            return Err(format!("Unknown colour: {color}"));
+        }
+        let s = self.servers.iter_mut().find(|s| s.id == id).ok_or("That server was removed")?;
+        s.color = color.to_string();
+        Ok(())
+    }
+
     pub fn set_os(&mut self, id: &str, os: Option<ServerOs>) -> Result<bool, String> {
         let s = self.servers.iter_mut().find(|s| s.id == id).ok_or("That server was removed")?;
         if s.os == os {
