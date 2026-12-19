@@ -365,6 +365,16 @@ export function installMocks() {
           [0, 0.3, 0.62, 0.9].forEach((f, i) => setTimeout(() => emit("remote-transfer", { ...base, transferred: Math.round(base.total * f) }), i * 600));
           return null;
         }
+        case "sftp_read_text": {
+          await sleep(300);
+          const name = String(args.file).split("/").pop() ?? "";
+          if (/\.(png|jpg|zip|pdf)$/i.test(name)) throw `${name} isn't a text file`;
+          const text = name.startsWith(".env")
+            ? "APP_NAME=Shop\nAPP_ENV=production\nAPP_KEY=base64:mock-key-for-ui-only\nAPP_DEBUG=false\nAPP_URL=https://shop.example\n\n# Database\nDB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=shop\nDB_USERNAME=forge\nDB_PASSWORD=\"mock-password\"\n\nQUEUE_CONNECTION=redis\nMAIL_MAILER=smtp\n"
+            : `{\n  "name": "${name}",\n  "private": true\n}\n`;
+          return { text, mtime: 1_765_000_000, size: text.length };
+        }
+        case "sftp_write_text": await sleep(400); return { text: "", mtime: Math.floor(Date.now() / 1000), size: String(args.text).length };
         case "sftp_download": case "sftp_mkdir": case "sftp_rename": case "sftp_delete": case "sftp_cancel": return null;
         case "remote_deploy": {
           const steps: string[] = remoteServers.find((x) => x.id === args.id)?.deploySteps ?? [];

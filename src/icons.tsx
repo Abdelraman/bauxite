@@ -314,6 +314,17 @@ export const Pencil = ({ size }: P) => (
   </svg>
 );
 
+/** A text cursor over a name: rename. */
+export const Type = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 7V5h11v2" />
+    <path d="M9.5 5v14" />
+    <path d="M7.5 19h4" />
+    <path d="M18 9v10" />
+    <path d="M16 9h4M16 19h4" />
+  </svg>
+);
+
 /** A key: SSH keys and passwords. */
 export const Key = ({ size }: P) => (
   <svg {...base(size)}>

@@ -1569,11 +1569,7 @@ button.run-chip.stopping { cursor: default; opacity: 0.5; animation: chip-fade 1
 .crumb button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .crumb button.here { color: var(--ink); font-weight: 600; }
 .crumb button:focus-visible { outline: 2px solid var(--red); }
-.files-selection {
-  display: flex; align-items: center; gap: 2px; padding: 4px 8px 4px 16px; font-size: 13px; font-weight: 550;
-  background: color-mix(in srgb, var(--red) 6%, var(--paper)); border-bottom: 1px solid var(--line);
-}
-.files-selection .btn { height: 30px; padding: 0 10px; }
+.files-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .files-error { margin: 10px 12px 0; }
 .files-list { flex: 1; min-height: 0; overflow-y: auto; }
 .files-row {
@@ -2006,6 +2002,19 @@ div.server-pill { cursor: pointer; user-select: none; -webkit-user-select: none;
 .ctx-colors { display: flex; gap: 9px; padding: 4px 10px 9px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .ctx-colors .swatch { width: 16px; height: 16px; }
 .ctx-colors .swatch:hover:not(.on) { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px color-mix(in srgb, var(--env) 50%, transparent); }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.ctx-menu > button.danger, .ctx-menu > button.danger > svg { color: var(--red); }
+.ctx-menu > button.danger:hover, .ctx-menu > button.danger:focus-visible { background: color-mix(in srgb, var(--red) 9%, var(--paper)); }
+.ctx-key {
+  margin-left: auto; padding: 0 6px; min-width: 22px; height: 20px; display: inline-grid; place-items: center; box-sizing: border-box;
+  font: 500 12.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; letter-spacing: 0.04em;
+  color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, var(--paper));
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+}
+.ctx-menu > button:has(.ctx-key) { padding-right: 7px; }
+.ctx-menu > button.danger .ctx-key { color: color-mix(in srgb, var(--red) 75%, var(--muted)); }
+.ctx-title > svg { flex-shrink: 0; }
+.files-row.ctx-on:not(.sel) { background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--env, var(--ink)) 35%, transparent); }
 .ctx-x { width: 14px; text-align: center; font-size: 16px; line-height: 1; color: var(--muted); }
 
 /* reordering a project's servers by dragging the grip */
@@ -2098,3 +2107,83 @@ div.server-pill { cursor: pointer; user-select: none; -webkit-user-select: none;
 }
 .switch input:indeterminate + .switch-track::after { transform: translateX(6px); }
 .switch.big input:indeterminate + .switch-track::after { transform: translateX(8px); }
+
+/* Editing a server's text file (.env and friends) in place */
+.editor-overlay { padding: 28px; }
+.dialog.editor {
+  width: min(1080px, 100%); height: min(820px, calc(100vh - 56px)); padding: 0; gap: 0;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.editor-head {
+  display: flex; align-items: center; gap: 10px; padding: 12px 52px 12px 16px; border-bottom: 1px solid var(--line);
+  box-shadow: inset 0 3px 0 var(--env);
+}
+.editor-head .dialog-close { top: 15px; right: 12px; }
+.editor-head .btn kbd { margin-left: 4px; opacity: 0.75; background: none; border: 0; padding: 0; color: inherit; font-size: 11px; }
+.editor-icon {
+  width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex-shrink: 0;
+  color: var(--env); background: color-mix(in srgb, var(--env) 12%, var(--paper));
+}
+.editor-title { display: grid; gap: 1px; min-width: 0; }
+.editor-title strong { display: flex; align-items: center; gap: 7px; font-size: 14.5px; letter-spacing: -0.01em; }
+.editor-title > span {
+  display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+.editor-dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--env); box-shadow: 0 0 0 3px color-mix(in srgb, var(--env) 20%, transparent); }
+.editor-saved { font-size: 12.5px; font-weight: 600; color: var(--green); animation: fade 0.15s ease-out; }
+.editor-banner { margin: 10px 14px 0; display: flex; align-items: center; gap: 8px; }
+
+.editor-body {
+  --code-font: 12.5px/20px ui-monospace, "SF Mono", Menlo, monospace;
+  flex: 1; min-height: 0; display: flex; background: var(--side);
+}
+.editor-gutter {
+  flex-shrink: 0; min-width: 48px; padding: 12px 10px 12px 0; overflow: hidden; text-align: right; user-select: none;
+  font: var(--code-font); color: color-mix(in srgb, var(--muted) 60%, transparent); border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 2%, var(--side)); padding-left: 12px;
+}
+.editor-gutter > .on { color: var(--ink); }
+.editor-code { position: relative; flex: 1; min-width: 0; }
+.editor-code textarea, .editor-layer {
+  position: absolute; inset: 0; margin: 0; padding: 12px 16px; border: 0; border-radius: 0; outline: none; resize: none;
+  font: var(--code-font); tab-size: 4; white-space: pre; overflow: auto; background: transparent; box-shadow: none;
+}
+.editor-code textarea { color: var(--ink); caret-color: var(--env); }
+.editor-code textarea:focus { box-shadow: none; border: 0; }
+.editor-code textarea::selection { background: color-mix(in srgb, var(--env) 28%, transparent); }
+/* .env: the coloured copy sits behind a see-through textarea that keeps the caret and selection. */
+.editor-body.hl textarea { color: transparent; -webkit-text-fill-color: transparent; }
+.editor-layer { pointer-events: none; color: var(--ink); overflow: hidden; }
+.editor-layer .hl-c { color: var(--muted); font-style: italic; }
+.editor-layer .hl-k { color: color-mix(in srgb, var(--env) 80%, var(--ink)); font-weight: 600; }
+.editor-layer .hl-k2 { color: var(--muted); }
+.editor-layer .hl-eq { color: var(--muted); }
+.editor-layer .hl-s { color: var(--green); }
+.editor-layer .hl-v { color: var(--ink); }
+
+.editor-empty {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  color: var(--muted); font-size: 13.5px; text-align: center; padding: 24px; background: var(--side);
+}
+.editor-empty p { max-width: 420px; line-height: 1.5; }
+.editor-foot {
+  display: flex; align-items: center; gap: 16px; padding: 7px 16px; border-top: 1px solid var(--line);
+  font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.editor-state { display: inline-flex; align-items: center; gap: 6px; }
+.editor-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.editor-state.dirty { color: var(--ink); }
+.editor-state.dirty::before { background: var(--env); }
+.editor-confirm {
+  position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 24px;
+  background: color-mix(in srgb, var(--paper) 55%, transparent); backdrop-filter: blur(2px); animation: fade 0.1s ease-out;
+}
+.editor-confirm > div {
+  width: min(420px, 100%); display: grid; gap: 8px; padding: 20px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--paper); box-shadow: 0 24px 60px -12px rgba(27, 27, 24, 0.35); animation: pop 0.14s ease-out;
+}
+.editor-confirm strong { font-size: 15px; }
+.editor-confirm .muted { font-size: 13px; line-height: 1.5; }
+.editor-confirm .editor-discard { margin-right: auto; color: var(--red-text); }
+.editor-confirm .dialog-actions { margin-top: 8px; }

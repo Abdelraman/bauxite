@@ -3,6 +3,7 @@
 use super::config::RemoteServer;
 use super::conn::{Conn, Remotes};
 use russh_sftp::client::SftpSession;
+use russh_sftp::protocol::OpenFlags;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,6 +47,26 @@ pub struct Progress {
     pub total: u64,
     pub done: bool,
     pub error: Option<String>,
+}
+
+/// Bigger files open in a download, not the editor.
+const MAX_EDIT: u64 = 2 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextFile {
+    pub text: String,
+    /// Seconds since the epoch; sent back on save to catch changes made on the server meanwhile.
+    pub mtime: u64,
+    pub size: u64,
+}
+
+/// Text Bauxite can edit: UTF-8 with no NUL bytes (binary files usually have some early on).
+fn as_text(bytes: Vec<u8>, path: &str) -> Result<String, String> {
+    if bytes.iter().take(8192).any(|&b| b == 0) {
+        return Err(format!("{} isn't a text file", base_name(path)));
+    }
+    String::from_utf8(bytes).map_err(|_| format!("{} isn't UTF-8 text", base_name(path)))
 }
 
 pub fn join(dir: &str, name: &str) -> String {
@@ -114,6 +135,42 @@ impl Remotes {
             return Err(format!("{} already exists", base_name(to)));
         }
         sftp.rename(from, to).await.map_err(|e| format!("Can't rename: {e}"))
+    }
+
+    /// A text file's contents, for the editor.
+    pub async fn sftp_read_text(&self, s: &RemoteServer, path: &str) -> Result<TextFile, String> {
+        let (_, sftp) = self.sftp_for(s).await?;
+        let md = sftp.metadata(path).await.map_err(|e| format!("{path}: {e}"))?;
+        if md.is_dir() {
+            return Err(format!("{} is a folder", base_name(path)));
+        }
+        let size = md.size.unwrap_or(0);
+        if size > MAX_EDIT {
+            return Err(format!("{} is too big to edit here ({} MB); download it instead", base_name(path), size / (1024 * 1024)));
+        }
+        let bytes = sftp.read(path).await.map_err(|e| format!("Can't read {path}: {e}"))?;
+        let size = bytes.len() as u64;
+        Ok(TextFile { text: as_text(bytes, path)?, mtime: md.mtime.unwrap_or(0) as u64, size })
+    }
+
+    /// Saves the editor's text over the file, keeping its owner and permissions.
+    /// With `expected_mtime`, refuses if the file changed on the server since it was opened.
+    pub async fn sftp_write_text(&self, s: &RemoteServer, path: &str, text: &str, expected_mtime: Option<u64>) -> Result<TextFile, String> {
+        let (_, sftp) = self.sftp_for(s).await?;
+        if let Some(want) = expected_mtime {
+            let md = sftp.metadata(path).await.map_err(|e| format!("{path}: {e}"))?;
+            if md.mtime.unwrap_or(0) as u64 != want {
+                return Err(format!("CHANGED: {} was changed on the server after you opened it", base_name(path)));
+            }
+        }
+        let mut f = sftp
+            .open_with_flags(path, OpenFlags::WRITE | OpenFlags::TRUNCATE | OpenFlags::CREATE)
+            .await
+            .map_err(|e| format!("Can't write {path}: {e}"))?;
+        f.write_all(text.as_bytes()).await.map_err(|e| format!("Writing {path}: {e}"))?;
+        f.shutdown().await.map_err(|e| format!("Writing {path}: {e}"))?;
+        let md = sftp.metadata(path).await.map_err(|e| format!("{path}: {e}"))?;
+        Ok(TextFile { text: String::new(), mtime: md.mtime.unwrap_or(0) as u64, size: md.size.unwrap_or(text.len() as u64) })
     }
 
     /// Deletes files and folders (recursively).

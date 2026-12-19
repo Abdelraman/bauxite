@@ -64,6 +64,7 @@ export type SshHost = { alias: string; host: string; user: string | null; port: 
 export type RemoteTest = { system: string; folderOk: boolean; folder: string };
 
 export type SftpEntry = { name: string; path: string; isDir: boolean; isLink: boolean; size: number; mtime: number; mode: number };
+export type SftpText = { text: string; mtime: number; size: number };
 export type SftpListing = { path: string; entries: SftpEntry[] };
 export type SftpSearch = { entries: SftpEntry[]; truncated: boolean };
 export type Transfer = {
@@ -153,6 +154,10 @@ export const remoteApi = {
   search: (path: string, id: string, dir: string, query: string) => invoke<SftpSearch>("sftp_search", { path, id, dir, query }),
   mkdir: (path: string, id: string, dir: string) => invoke<void>("sftp_mkdir", { path, id, dir }),
   rename: (path: string, id: string, from: string, to: string) => invoke<void>("sftp_rename", { path, id, from, to }),
+  readText: (path: string, id: string, file: string) => invoke<SftpText>("sftp_read_text", { path, id, file }),
+  /** `expectedMtime`: refuse if the file changed on the server since then; undefined overwrites. */
+  writeText: (path: string, id: string, file: string, text: string, expectedMtime?: number) =>
+    invoke<SftpText>("sftp_write_text", { path, id, file, text, expectedMtime: expectedMtime ?? null }),
   remove_: (path: string, id: string, paths: string[]) => invoke<void>("sftp_delete", { path, id, paths }),
   download: (path: string, id: string, paths: string[], localDir: string, transferId: string) =>
     invoke<void>("sftp_download", { path, id, paths, localDir, transferId }),

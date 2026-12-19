@@ -765,6 +765,26 @@ async fn sftp_rename(app: AppHandle, remotes: RemotesState<'_>, path: String, id
 }
 
 #[tauri::command]
+async fn sftp_read_text(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, file: String) -> Result<remote::sftp::TextFile, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.sftp_read_text(&s, &file).await
+}
+
+#[tauri::command]
+async fn sftp_write_text(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    path: String,
+    id: String,
+    file: String,
+    text: String,
+    expected_mtime: Option<u64>,
+) -> Result<remote::sftp::TextFile, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.sftp_write_text(&s, &file, &text, expected_mtime).await
+}
+
+#[tauri::command]
 async fn sftp_delete(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, paths: Vec<String>) -> Result<(), String> {
     let (_, s) = remote_server(&app, &path, &id)?;
     remotes.sftp_delete(&s, &paths).await
@@ -1473,6 +1493,8 @@ pub fn run() {
             sftp_search,
             sftp_mkdir,
             sftp_rename,
+            sftp_read_text,
+            sftp_write_text,
             sftp_delete,
             sftp_download,
             sftp_upload,

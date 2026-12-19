@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { errorText } from "./api";
-import { ArrowUp, Download, FileIcon, Folder, FolderPlus, Pencil, Refresh, Search, Trash, Upload } from "./icons";
+import { ArrowUp, Copy, Download, FileIcon, Folder, FolderPlus, Pencil, Refresh, Reveal, Search, Trash, Type, Upload } from "./icons";
 import RemotePathBar from "./RemotePathBar";
 import { formatBytes, randomId, remoteApi, RemoteServer, SftpEntry, Transfer, unknownHostKey } from "./remoteApi";
 import DialogClose from "./DialogClose";
+import RemoteEditor, { editable } from "./RemoteEditor";
 
 const fmtDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -27,6 +29,13 @@ type Ask =
   | { kind: "mkdir" }
   | { kind: "rename"; entry: SftpEntry }
   | { kind: "delete"; entries: SftpEntry[] };
+
+/** The right-click menu: on rows (`entries`: what it acts on) or on the folder's empty space. */
+type Ctx = { x: number; y: number; entries: SftpEntry[] };
+
+/** Focus is somewhere typing means something else: a field, the terminal, an editor. */
+const typingElsewhere = (el: Element | null) =>
+  el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement | null)?.isContentEditable;
 
 /** The project's folder on the server over SFTP: browse, upload (also by dropping from Finder), download, rename, delete. */
 export default function RemoteFiles({
@@ -56,8 +65,26 @@ export default function RemoteFiles({
   const searchSeq = useRef(0);
   const searchBox = useRef<HTMLInputElement>(null);
   const [editPath, setEditPath] = useState(0);
+  const [ctx, setCtx] = useState<Ctx | null>(null);
+  const [editing, setEditing] = useState<SftpEntry | null>(null);
+  const ctxRef = useRef<HTMLDivElement>(null);
   const dirRef = useRef(dir);
   dirRef.current = dir;
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  // A dialog or the editor is open: keys belong to it, not the file list.
+  const askRef = useRef<unknown>(ask);
+  askRef.current = ask ?? editing;
+
+  /** A new search text: filters the folder on screen, dropping any subfolder results. */
+  const changeQuery = (text: string) => {
+    setQuery(text);
+    setFound((f) => {
+      if (f) searchSeq.current++;
+      return null;
+    });
+    setSelected(new Set());
+  };
 
   const load = useCallback(
     async (path: string, select?: string) => {
@@ -140,7 +167,21 @@ export default function RemoteFiles({
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      // Typing anywhere in the browser filters the folder, like Finder: the keys go to the search box.
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && !askRef.current && dirRef.current && !typingElsewhere(document.activeElement)) {
+        const box = searchBox.current;
+        const typed = e.key.length === 1 && (e.key !== " " || queryRef.current !== "");
+        if (box && (typed || (e.key === "Backspace" && queryRef.current))) {
+          e.preventDefault();
+          setCtx(null);
+          const next = typed ? queryRef.current + e.key : queryRef.current.slice(0, -1);
+          changeQuery(next);
+          box.focus();
+          requestAnimationFrame(() => box.setSelectionRange(next.length, next.length));
+          return;
+        }
+      }
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || askRef.current) return;
       if (e.key === "f") {
         e.preventDefault();
         searchBox.current?.focus();
@@ -152,7 +193,32 @@ export default function RemoteFiles({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+
+  // The right-click menu closes on a click elsewhere, Esc, scrolling or leaving the window.
+  useEffect(() => {
+    if (!ctx) return;
+    const close = () => setCtx(null);
+    const onDown = (e: MouseEvent) => !ctxRef.current?.contains(e.target as Node) && close();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    document.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("resize", close);
+      document.removeEventListener("scroll", close, true);
+    };
+  }, [ctx]);
 
   const pickUpload = async () => {
     const picked = await open({ title: `Upload to ${dir}`, multiple: true });
@@ -215,10 +281,38 @@ export default function RemoteFiles({
       return new Set([e.path]);
     });
   };
-  const openEntry = (e: SftpEntry) => (e.isDir ? load(e.path) : download([e]));
+  const openEntry = (e: SftpEntry) => (e.isDir ? load(e.path) : editable(e) ? setEditing(e) : download([e]));
+
+  const openCtx = (ev: React.MouseEvent, e?: SftpEntry) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (!dir) return;
+    let list: SftpEntry[] = [];
+    if (e) {
+      // Right-clicking a selected row acts on the whole selection; any other row becomes the selection.
+      if (selected.has(e.path)) list = chosen;
+      else {
+        setSelected(new Set([e.path]));
+        list = [e];
+      }
+    } else setSelected(new Set());
+    // Kept inside the window: the menu is about 230 × 260.
+    setCtx({ x: Math.min(ev.clientX, window.innerWidth - 240), y: Math.min(ev.clientY, window.innerHeight - 270), entries: list });
+  };
+
+  const copyPath = async (text: string) => {
+    setCtx(null);
+    await writeText(text).catch(() => navigator.clipboard?.writeText(text));
+  };
+
+  /** Runs a menu item and closes the menu. */
+  const pick = (f: () => void) => () => {
+    setCtx(null);
+    f();
+  };
 
   const onKey = (ev: React.KeyboardEvent) => {
-    if (ask) return;
+    if (ask || editing) return;
     if (ev.target === searchBox.current) return;
     if ((ev.key === "Backspace" && ev.metaKey) || ev.key === "Delete") chosen.length && setAsk({ kind: "delete", entries: chosen });
     else if (ev.key === "Enter" && chosen.length === 1) setAsk({ kind: "rename", entry: chosen[0] });
@@ -251,14 +345,7 @@ export default function RemoteFiles({
             aria-label="Search files"
             spellCheck={false}
             disabled={!dir}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              if (found) {
-                searchSeq.current++;
-                setFound(null);
-              }
-              setSelected(new Set());
-            }}
+            onChange={(e) => changeQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") deepSearch();
               else if (e.key === "Escape") {
@@ -299,29 +386,10 @@ export default function RemoteFiles({
         </div>
       )}
 
-      {chosen.length > 0 && (
-        <div className="files-selection">
-          <span>
-            {chosen.length === 1 ? chosen[0].name : `${chosen.length} items`} selected
-          </span>
-          <span className="spacer" />
-          <button className="btn ghost" onClick={() => download(chosen)}>
-            <Download size={14} /> Download
-          </button>
-          {chosen.length === 1 && (
-            <button className="btn ghost" onClick={() => setAsk({ kind: "rename", entry: chosen[0] })}>
-              <Pencil size={14} /> Rename
-            </button>
-          )}
-          <button className="btn ghost del" onClick={() => setAsk({ kind: "delete", entries: chosen })}>
-            <Trash size={14} /> Delete
-          </button>
-        </div>
-      )}
-
       {error && <div className="banner error files-error">{error}</div>}
 
-      <div className={`files-list ${loading ? "busy-dim" : ""}`} role="grid" aria-label={`Files in ${dir ?? server.remotePath}`}>
+      <div className="files-body">
+      <div className={`files-list ${loading ? "busy-dim" : ""}`} role="grid" aria-label={`Files in ${dir ?? server.remotePath}`} onContextMenu={(ev) => openCtx(ev)}>
         <div className="files-row files-head" role="row">
           <span>Name</span>
           <span>Size</span>
@@ -341,8 +409,9 @@ export default function RemoteFiles({
             role="row"
             tabIndex={0}
             aria-selected={selected.has(e.path)}
-            className={`files-row ${selected.has(e.path) ? "sel" : ""} ${e.name.startsWith(".") ? "dotfile" : ""}`}
+            className={`files-row ${selected.has(e.path) ? "sel" : ""} ${e.name.startsWith(".") ? "dotfile" : ""} ${ctx?.entries.some((x) => x.path === e.path) ? "ctx-on" : ""}`}
             onClick={(ev) => click(e, ev)}
+            onContextMenu={(ev) => openCtx(ev, e)}
             onDoubleClick={() => openEntry(e)}
             onKeyDown={(ev) => ev.key === " " && openEntry(e)}
           >
@@ -366,6 +435,7 @@ export default function RemoteFiles({
             <kbd>↵</kbd>
           </button>
         )}
+      </div>
       </div>
 
       {transfers.length > 0 && (
@@ -405,6 +475,86 @@ export default function RemoteFiles({
         </div>
       )}
 
+      {ctx && dir && (
+        <div ref={ctxRef} className="ctx-menu files-ctx" role="menu" style={{ left: ctx.x, top: ctx.y }} onContextMenu={(e) => e.preventDefault()}>
+          {ctx.entries.length === 0 ? (
+            <>
+              <div className="ctx-title">
+                <Folder size={13} />
+                {dir}
+              </div>
+              <button role="menuitem" autoFocus onClick={pick(() => setAsk({ kind: "mkdir" }))}>
+                <FolderPlus size={16} /> New folder…
+              </button>
+              <button role="menuitem" onClick={pick(pickUpload)}>
+                <Upload size={16} /> Upload files…
+              </button>
+              <button role="menuitem" onClick={pick(() => load(dir))}>
+                <Refresh size={16} /> Refresh
+              </button>
+              <div className="ctx-sep" />
+              <button role="menuitem" onClick={() => copyPath(dir)}>
+                <Copy size={16} /> Copy folder path
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="ctx-title">
+                {ctx.entries.length === 1 ? (ctx.entries[0].isDir ? <Folder size={13} /> : <FileIcon size={13} />) : null}
+                {ctx.entries.length === 1 ? ctx.entries[0].name : `${ctx.entries.length} items`}
+              </div>
+              {ctx.entries.length === 1 && ctx.entries[0].isDir && (
+                <button role="menuitem" autoFocus onClick={pick(() => load(ctx.entries[0].path))}>
+                  <Folder size={16} /> Open
+                </button>
+              )}
+              {found && ctx.entries.length === 1 && (
+                <button role="menuitem" onClick={pick(() => load(parent(ctx.entries[0].path), ctx.entries[0].name))}>
+                  <Reveal size={16} /> Show in folder
+                </button>
+              )}
+              {ctx.entries.length === 1 && editable(ctx.entries[0]) && (
+                <button role="menuitem" autoFocus onClick={pick(() => setEditing(ctx.entries[0]))}>
+                  <Pencil size={16} /> Edit
+                </button>
+              )}
+              <button role="menuitem" autoFocus={!(ctx.entries.length === 1 && (ctx.entries[0].isDir || editable(ctx.entries[0])))} onClick={pick(() => download(ctx.entries))}>
+                <Download size={16} /> Download…
+              </button>
+              {ctx.entries.length === 1 && (
+                <button role="menuitem" onClick={pick(() => setAsk({ kind: "rename", entry: ctx.entries[0] }))}>
+                  <Type size={16} /> Rename…
+                  <kbd className="ctx-key">↵</kbd>
+                </button>
+              )}
+              <button role="menuitem" onClick={() => copyPath(ctx.entries.map((e) => e.path).join("\n"))}>
+                <Copy size={16} /> {ctx.entries.length === 1 ? "Copy path" : "Copy paths"}
+              </button>
+              <div className="ctx-sep" />
+              <button role="menuitem" className="danger" onClick={pick(() => setAsk({ kind: "delete", entries: ctx.entries }))}>
+                <Trash size={16} /> Delete{ctx.entries.length > 1 ? ` ${ctx.entries.length} items` : ""}…
+                <kbd className="ctx-key">⌘⌫</kbd>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {editing && (
+        <RemoteEditor
+          project={project}
+          server={server}
+          entry={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            // Quietly refresh size and date, keeping the selection and any search.
+            const d = dirRef.current;
+            if (d && !found) remoteApi.list(project.path, server.id, d).then((l) => dirRef.current === l.path && setEntries(l.entries)).catch(() => {});
+          }}
+          onDownload={(e) => download([e])}
+        />
+      )}
+
       {ask && dir && (
         <AskDialog
           ask={ask}
@@ -414,7 +564,8 @@ export default function RemoteFiles({
           onDone={async (run) => {
             await run();
             setAsk(null);
-            load(dir);
+            if (found) deepSearch();
+            else load(dir);
           }}
           project={project}
         />
@@ -469,7 +620,7 @@ function AskDialog({
       await onDone(async () => {
         if (ask.kind === "mkdir") await remoteApi.mkdir(project.path, server.id, join(dir, name.trim()));
         else if (ask.kind === "rename") {
-          if (name.trim() !== ask.entry.name) await remoteApi.rename(project.path, server.id, ask.entry.path, join(dir, name.trim()));
+          if (name.trim() !== ask.entry.name) await remoteApi.rename(project.path, server.id, ask.entry.path, join(parent(ask.entry.path), name.trim()));
         } else await remoteApi.remove_(project.path, server.id, ask.entries.map((e) => e.path));
       });
     } catch (e) {
