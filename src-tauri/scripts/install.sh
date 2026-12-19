@@ -76,12 +76,19 @@ realpath_cache_size=16M
 realpath_cache_ttl=600
 INI
     fi
-    sudo systemctl enable --now "php$VER-fpm"
-    sudo systemctl restart "php$VER-fpm"
     if ! command -v php >/dev/null || [ "$(ls /usr/sbin/php-fpm[0-9]* | wc -l)" = 1 ]; then
         for alt in php phar phar.phar phpize php-config; do
             [ -e "/usr/bin/$alt$VER" ] && sudo update-alternatives --set "$alt" "/usr/bin/$alt$VER"
         done
+    fi
+    if [ "$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null)" = "$VER" ]; then
+        sudo systemctl enable --now "php$VER-fpm"
+        sudo systemctl restart "php$VER-fpm"
+    else
+        # apt starts every FPM it installs; only the default serves the sites,
+        # so an extra version stays off until it's made the default (php.rs).
+        say "PHP $VER installed; it starts once you make it the default"
+        sudo systemctl disable --now "php$VER-fpm" >/dev/null 2>&1 || true
     fi
     php -v | head -1 ;;
 composer)

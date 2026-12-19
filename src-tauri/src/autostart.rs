@@ -575,10 +575,17 @@ impl Autostart {
                 }
                 // Once per machine too: older PHP installs lack the OPcache room
                 // many projects need (see php.rs). Not fatal for auto-start.
+                // It also stops PHP versions no site uses.
                 match php::ensure_tuning(&machine) {
-                    Ok(v) if !v.is_empty() => eprintln!("php: tuned OPcache for PHP {} in {machine}", v.join(", ")),
-                    Ok(_) => {}
-                    Err(e) => eprintln!("php: couldn't tune OPcache in {machine}: {e}"),
+                    Ok(e) => {
+                        if !e.tuned.is_empty() {
+                            eprintln!("php: tuned PHP {} in {machine}", e.tuned.join(", "));
+                        }
+                        if !e.stopped.is_empty() {
+                            eprintln!("php: stopped PHP {} in {machine} (no site uses it)", e.stopped.join(", "));
+                        }
+                    }
+                    Err(e) => eprintln!("php: couldn't tune PHP in {machine}: {e}"),
                 }
             }
             if let Err(e) = nginx::ensure_visit_log(&machine) {
