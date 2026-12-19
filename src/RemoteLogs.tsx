@@ -43,7 +43,7 @@ function LogFollower({
 }: Props) {
   const [following, setFollowing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const log = useLogTerm({ active, fontSize, lineHeight });
+  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true });
   const file = server.logFile;
   const fullPath = !file ? "" : file.startsWith("/") || file.startsWith("~") ? file : `${server.remotePath.replace(/\/$/, "")}/${file}`;
 

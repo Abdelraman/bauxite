@@ -65,7 +65,7 @@ function DeployRunner({
   const [confirm, setConfirm] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const log = useLogTerm({ active, fontSize, lineHeight });
+  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true });
 
   useEffect(() => {
     const un = listen<DeployEvent>("remote-deploy", ({ payload: e }) => {

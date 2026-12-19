@@ -343,7 +343,24 @@ pre.terminal {
 .pw-toggle:hover { color: var(--red-text); }
 
 .tools-dialog { width: min(820px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; gap: 18px; }
-.tools-dialog .dialog-actions { align-items: center; position: sticky; bottom: -24px; background: var(--paper); padding: 14px 0 0; margin: 0; border-top: 1px solid var(--line); }
+.tools-dialog .dialog-actions { align-items: center; }
+
+/* Long dialogs scroll; their action row stays pinned to the bottom edge so Save is always reachable.
+   The divider + soft shadow only show while there's content hidden below (scroll-driven; without
+   support or when nothing scrolls, the row just looks like a normal footer). */
+.dialog:is(.tools-dialog, .remote-form, .transfer-dialog, .autostart-dialog) > .dialog-actions {
+  position: sticky; bottom: -24px; z-index: 2;
+  margin: 0 -24px -24px; padding: 14px 24px 24px;
+  background: var(--paper); border-top: 1px solid transparent;
+  border-radius: 0 0 14px 14px;
+  animation: dialog-foot-lift linear both;
+  animation-timeline: scroll(nearest block);
+}
+@keyframes dialog-foot-lift {
+  from { border-top-color: var(--line); box-shadow: 0 -12px 18px -14px rgba(27, 27, 24, 0.28); }
+  96% { border-top-color: var(--line); box-shadow: 0 -12px 18px -14px rgba(27, 27, 24, 0.28); }
+  to { border-top-color: transparent; box-shadow: none; }
+}
 
 
 .tools-dialog .fields { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 14px; }
@@ -538,7 +555,14 @@ button.url:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 
 .term { padding: 0; overflow: hidden; border-radius: 0 0 16px 16px; }
 /* padding on xterm's own root, which FitAddon subtracts when counting rows */
-.term > .xterm { padding: 12px 6px 10px 16px; height: 100%; }
+.term > .xterm, .term-wide > .xterm { padding: 12px 6px 10px 16px; height: 100%; }
+/* no-wrap logs: the inner box is as wide as the longest line, the slab scrolls sideways */
+.term:has(> .term-wide) { overflow-x: auto; overflow-y: hidden; }
+.term-wide { height: 100%; min-width: 100%; }
+.term:has(> .term-wide)::-webkit-scrollbar { height: 8px; }
+.term:has(> .term-wide)::-webkit-scrollbar-track { background: transparent; }
+.term:has(> .term-wide)::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 8px; }
+.term:has(> .term-wide)::-webkit-scrollbar-corner { background: transparent; }
 .term .xterm-viewport { background: transparent !important; }
 .term .xterm-viewport::-webkit-scrollbar { width: 8px; }
 .term .xterm-viewport::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 8px; }
@@ -1676,7 +1700,7 @@ button.run-chip.stopping { cursor: default; opacity: 0.5; animation: chip-fade 1
 .ga-to { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .ga-copy { transition: none; } }
 
-.log-console { min-height: 260px; display: flex; flex-direction: column; }
+.log-console { min-height: 260px; min-width: 0; display: flex; flex-direction: column; }
 .log-console > .term { flex: 1; min-height: 0; }
 
 /* add / edit server */
