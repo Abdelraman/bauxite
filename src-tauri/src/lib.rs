@@ -6,6 +6,7 @@ mod mail;
 mod nginx;
 mod octane;
 mod orb;
+mod php;
 mod projects;
 mod queue;
 mod remote;

@@ -10,6 +10,7 @@
 use crate::nginx;
 use crate::octane;
 use crate::orb;
+use crate::php;
 use crate::projects::{self, Kind as ProjectKind};
 use crate::queue::{self, LogLine, Queues, Spawn, WorkerInfo};
 use crate::reverb;
@@ -571,6 +572,13 @@ impl Autostart {
                         }
                     }
                     Err(e) => eprintln!("auto-start: couldn't look for leftover processes in {machine}: {e}"),
+                }
+                // Once per machine too: older PHP installs lack the OPcache room
+                // many projects need (see php.rs). Not fatal for auto-start.
+                match php::ensure_tuning(&machine) {
+                    Ok(v) if !v.is_empty() => eprintln!("php: tuned OPcache for PHP {} in {machine}", v.join(", ")),
+                    Ok(_) => {}
+                    Err(e) => eprintln!("php: couldn't tune OPcache in {machine}: {e}"),
                 }
             }
             if let Err(e) = nginx::ensure_visit_log(&machine) {

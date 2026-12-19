@@ -60,6 +60,22 @@ php)
             -e 's/^pm = .*/pm = ondemand/' \
             -e 's/^;?pm.process_idle_timeout = .*/pm.process_idle_timeout = 10s/' "$pool"
     fi
+    if [ -d "/etc/php/$VER/fpm/conf.d" ]; then
+        # All projects share one OPcache per version: room for many Laravel
+        # apps, and a file cache so a restart doesn't start it cold (php.rs).
+        say "OPcache: 512M, 100000 files, file cache across restarts"
+        sudo install -d -o www-data -g www-data -m 755 /var/cache/php-opcache
+        sudo tee "/etc/php/$VER/fpm/conf.d/99-bauxite.ini" >/dev/null <<'INI'
+; Added by Bauxite: all projects share this OPcache, so it needs room for
+; many Laravel apps; file_cache keeps compiled files across restarts.
+opcache.memory_consumption=512
+opcache.interned_strings_buffer=64
+opcache.max_accelerated_files=100000
+opcache.file_cache=/var/cache/php-opcache
+realpath_cache_size=16M
+realpath_cache_ttl=600
+INI
+    fi
     sudo systemctl enable --now "php$VER-fpm"
     sudo systemctl restart "php$VER-fpm"
     if ! command -v php >/dev/null || [ "$(ls /usr/sbin/php-fpm[0-9]* | wc -l)" = 1 ]; then
