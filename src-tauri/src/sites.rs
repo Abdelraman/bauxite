@@ -108,17 +108,44 @@ pub fn ensure_agent() -> Result<bool, String> {
     let want = agent_plist(&exe);
     let domain = format!("gui/{}", uid()?);
     let service = format!("{domain}/{AGENT_LABEL}");
+    let loaded = || launchctl(&["print", &service]).is_ok();
     let changed = fs::read_to_string(&plist).ok().as_deref() != Some(want.as_str());
+    // A dev build would point the agent at target/, and the installed app back
+    // again on its next start: leave a working agent alone.
+    if changed && cfg!(debug_assertions) && loaded() && dns::ask("bauxite.test").is_ok() {
+        return Ok(false);
+    }
     if changed {
         fs::create_dir_all(plist.parent().unwrap()).map_err(|e| e.to_string())?;
         fs::write(&plist, &want).map_err(|e| e.to_string())?;
-        let _ = launchctl(&["bootout", &service]);
-    } else if launchctl(&["print", &service]).is_ok() {
+        if loaded() {
+            let _ = launchctl(&["bootout", &service]);
+            // bootout returns before the service is gone, and bootstrapping it
+            // meanwhile fails ("Input/output error"), leaving no DNS at all.
+            for _ in 0..50 {
+                if !loaded() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    } else if loaded() {
         return Ok(false);
     }
     let plist_s = plist.display().to_string();
-    launchctl(&["bootstrap", &domain, &plist_s]).map_err(|e| format!("Couldn't start the DNS server: {e}"))?;
-    Ok(true)
+    let mut last = String::new();
+    for attempt in 0..5 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        match launchctl(&["bootstrap", &domain, &plist_s]) {
+            Ok(_) => return Ok(true),
+            // Loaded after all (another Bauxite got there first).
+            Err(_) if loaded() => return Ok(true),
+            Err(e) => last = e,
+        }
+    }
+    Err(format!("Couldn't start the DNS server: {last}"))
 }
 
 /// orb-dev's watcher is installed or loaded.
@@ -690,10 +717,25 @@ impl Sites {
                 }
             }
             let mut wait = Duration::from_secs(1);
+            let mut dns_checked = std::time::Instant::now();
             loop {
                 std::thread::sleep(wait);
                 wait = Duration::from_secs(3);
                 let s = settings::load(&config_dir);
+                // Without the DNS server every .test lookup waits 5s for it, then
+                // falls back to /etc/hosts (or fails): bring it back when it's gone.
+                if s.sites_enabled && dns_checked.elapsed() >= Duration::from_secs(30) {
+                    dns_checked = std::time::Instant::now();
+                    if dns::ask("bauxite.test").is_err() {
+                        match ensure_agent() {
+                            Ok(_) if dns::ask("bauxite.test").is_ok() => {
+                                eprintln!("sites: the DNS server was down; started it again");
+                            }
+                            Ok(_) => {}
+                            Err(e) => *me.error.lock().unwrap() = Some(e),
+                        }
+                    }
+                }
                 let (true, Some(machine), Some(dir)) = (s.sites_enabled, s.machine, s.projects_dir) else { continue };
                 let dir = PathBuf::from(dir);
                 let hosts = hosts(&dir);
