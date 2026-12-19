@@ -42,6 +42,7 @@ export default function ProjectView({
   autoServices,
   rustApp,
   onBack,
+  showBack = true,
   hidden = false,
   favorites,
   favoritesScope,
@@ -70,6 +71,8 @@ export default function ProjectView({
   /** Its Laravel-for-Rust app server, when the machine's daemon knows it. */
   rustApp?: RustApp;
   onBack: () => void;
+  /** Off while the open-projects tab strip shows: its All projects tab goes back. */
+  showBack?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("terminal");
   // Panes stay mounted once opened, so the shell keeps running across tab switches.
@@ -113,50 +116,47 @@ export default function ProjectView({
 
   return (
     <section className="project-view" hidden={hidden}>
-      <button className="back" onClick={onBack}>
-        <ChevronLeft /> Projects
-      </button>
       <header className="pv-head">
-        <TechLogo name={p.name} kind={p.kind} size={64} />
-        <div className="pv-title">
-          <h1>
-            {p.name}
-            {running.length > 0 && (
-              <span className="active-pill" title={`${running.join(", ")} running`}>
-                <span className="pulse" /> Active · {running.length} running
-              </span>
-            )}
-          </h1>
-          <p className="pv-meta">
-            <span className={`kind-text t-${p.kind}`}>{KIND_LABEL[p.kind]}</span>
-            {machine && <span className="muted">in {machine}</span>}
-            {p.host ? (
-              <button className="url" onClick={() => openUrl(`https://${p.host}`)}>
-                https://{p.host}
-              </button>
-            ) : (
-              <span className="hint bad">Rename the folder to lowercase letters, digits, - or _ to serve it</span>
-            )}
-          </p>
-        </div>
+        {showBack && (
+          <>
+            <button className="pv-crumb" onClick={onBack}>
+              <ChevronLeft size={14} /> Projects
+            </button>
+            <span className="pv-sep">/</span>
+          </>
+        )}
+        <TechLogo name={p.name} kind={p.kind} size={26} />
+        <h1>{p.name}</h1>
+        {running.length > 0 && <span className="pulse" title={`${running.join(", ")} running`} aria-label={`${running.length} running`} />}
+        <p className="pv-meta">
+          <span className={`kind-text t-${p.kind}`}>{KIND_LABEL[p.kind]}</span>
+          {machine && <span className="muted">in {machine}</span>}
+          {p.host ? (
+            <button className="url" onClick={() => openUrl(`https://${p.host}`)}>
+              https://{p.host}
+            </button>
+          ) : (
+            <span className="hint bad">Rename the folder to lowercase letters, digits, - or _ to serve it</span>
+          )}
+        </p>
         <div className="actions">
           {!!services.list?.length && (
             <button
-              className="btn"
+              className="btn sm"
               title={autoServices ? "Choose what starts when you open the site" : "Auto-start is off in Settings"}
               onClick={() => setAutoOpen(true)}
             >
-              <Play /> Auto-start
+              <Play size={13} /> Auto-start
               <span className={`count-chip${autoServices ? "" : " off"}`}>
                 {autoServices ? `${services.list.filter((s) => !s.disabled).length}/${services.list.length}` : "Off"}
               </span>
             </button>
           )}
-          <button className="btn" disabled={!p.host} onClick={() => p.host && openUrl(`https://${p.host}`)}>
-            <Globe /> Open site
+          <button className="btn sm" disabled={!p.host} onClick={() => p.host && openUrl(`https://${p.host}`)}>
+            <Globe size={13} /> Open site
           </button>
-          <button className="btn icon" title="Show in Finder" onClick={() => revealItemInDir(p.path)}>
-            <Reveal />
+          <button className="btn sm icon" title="Show in Finder" onClick={() => revealItemInDir(p.path)}>
+            <Reveal size={13} />
           </button>
         </div>
       </header>

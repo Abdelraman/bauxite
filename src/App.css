@@ -484,13 +484,25 @@ button.url:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 @media (hover: none) { .card-actions { opacity: 1; pointer-events: auto; } }
 
 /* ---------- project view ---------- */
-.pv-head { display: flex; align-items: center; gap: 18px; padding: 20px 0 24px; }
-.pv-title { flex: 1; min-width: 0; }
-.pv-title h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.03em; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pv-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 13px; }
-.pv-meta .kind-text { font-size: 13px; }
-.pv-meta button.url { font-size: 13px; }
 
+/* one compact bar: crumb / logo name ● meta … actions, so the tab's own content gets the height */
+.pv-head { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 0 8px; min-width: 0; }
+.pv-head h1 { font-size: 18px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
+.pv-head .tech, .pv-head .ore { flex-shrink: 0; }
+.pv-crumb {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0;
+  color: var(--muted); font-weight: 500; font-size: 13px; border-radius: 6px;
+}
+.pv-crumb:hover { color: var(--red-text); }
+.pv-crumb:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.pv-sep { color: var(--line-strong); flex-shrink: 0; margin: 0 -2px; }
+.pv-meta { display: flex; align-items: baseline; gap: 10px; margin: 0 0 0 4px; font-size: 12.5px; white-space: nowrap; overflow: hidden; min-width: 0; flex-shrink: 2; }
+.pv-meta .kind-text, .pv-meta button.url { font-size: 12.5px; }
+.pv-meta button.url { overflow: hidden; text-overflow: ellipsis; }
+.pv-head .actions { margin-left: auto; display: flex; gap: 6px; flex-shrink: 0; }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; gap: 5px; }
+.btn.sm.icon { width: 28px; padding: 0; }
+.project-view > .seg { margin-bottom: 10px; }
 .seg {
   display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 14px; border-radius: 11px;
   background: color-mix(in srgb, var(--ink) 5%, transparent);
@@ -695,7 +707,6 @@ button.url:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .project-view > .tab-panel[hidden] { display: none; }
 .panel-terminal > .console { flex: 1; min-height: 260px; display: flex; flex-direction: column; }
 .panel-terminal > .console > .term { flex: 1; min-height: 0; }
-.pv-head { padding: 14px 0 18px; }
 .copied {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 6px;
   font-size: 12px; font-weight: 600; color: #3ccf7f; background: rgba(60, 207, 127, 0.12);

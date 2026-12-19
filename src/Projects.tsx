@@ -387,6 +387,7 @@ export default function Projects({
           terminalLineHeight={terminalLineHeight(settings)}
           onFavorites={async (list) => onSettings(await api.setFavorites(p.kind, list))}
           onBack={showList}
+          showBack={!slot}
         />
       ))}
     <section hidden={hidden || !!current}>
