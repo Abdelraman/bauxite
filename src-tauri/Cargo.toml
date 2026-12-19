@@ -1,6 +1,6 @@
 [package]
 name = "bauxite"
-version = "0.1.15"
+version = "0.1.16"
 description = "Herd-style local development on OrbStack"
 authors = ["you"]
 edition = "2024"
