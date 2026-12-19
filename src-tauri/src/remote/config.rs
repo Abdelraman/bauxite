@@ -149,9 +149,10 @@ impl RemoteServer {
     }
 }
 
-/// Deploy steps for a Laravel app.
-pub fn laravel_steps() -> Vec<String> {
-    [
+/// Deploy steps for a Laravel app. With Octane the workers keep the old code in
+/// memory, so they're reloaded last.
+pub fn laravel_steps(octane: bool) -> Vec<String> {
+    let mut steps: Vec<String> = [
         "git pull --ff-only",
         "composer install --no-dev --optimize-autoloader --no-interaction",
         "php artisan migrate --force",
@@ -159,7 +160,11 @@ pub fn laravel_steps() -> Vec<String> {
         "php artisan queue:restart",
     ]
     .map(String::from)
-    .to_vec()
+    .to_vec();
+    if octane {
+        steps.push("php artisan octane:reload".into());
+    }
+    steps
 }
 
 pub const COLORS: [&str; 6] = ["red", "amber", "green", "blue", "violet", "gray"];

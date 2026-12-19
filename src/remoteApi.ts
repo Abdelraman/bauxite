@@ -133,7 +133,8 @@ export const remoteApi = {
     invoke<Imported>("remote_import", { file, password, replace, map }),
   hasSecret: (id: string) => invoke<boolean>("remote_has_secret", { id }),
   sshConfigHosts: () => invoke<SshHost[]>("remote_ssh_config_hosts"),
-  defaultSteps: () => invoke<string[]>("remote_default_steps"),
+  /** Laravel deploy steps; with Octane they end in octane:reload. */
+  defaultSteps: (octane: boolean) => invoke<string[]>("remote_default_steps", { octane }),
   test: (path: string, id: string) => invoke<RemoteTest>("remote_test", { path, id }),
   detectOs: (path: string, id: string) => invoke<RemoteServer[]>("remote_detect_os", { path, id }),
   trustHost: (path: string, id: string, fingerprint: string) => invoke<void>("remote_trust_host", { path, id, fingerprint }),

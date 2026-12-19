@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
@@ -383,10 +383,33 @@ function ProjectGroups({
   const rows = projects.map((p) => ({ p, items: running(p) })).sort(byRecent);
   const active = rows.filter((r) => r.items.length);
   const idle = rows.filter((r) => !r.items.length);
-  const cards = (list: typeof rows) => (
+  // Each running card hands over its own "stop everything" so the group button reuses the card's progress and error display.
+  const stoppers = useRef(new Map<string, () => Promise<void>>());
+  const registerStop = useCallback((path: string, fn: () => Promise<void>) => {
+    stoppers.current.set(path, fn);
+    return () => {
+      if (stoppers.current.get(path) === fn) stoppers.current.delete(path);
+    };
+  }, []);
+  const [stoppingAll, setStoppingAll] = useState(false);
+  const stoppableRows = active.filter((r) => r.items.some((i) => i.kind));
+  const stopAll = async () => {
+    setStoppingAll(true);
+    await Promise.allSettled(stoppableRows.map((r) => stoppers.current.get(r.p.path)?.()));
+    setStoppingAll(false);
+  };
+  const cards = (list: typeof rows, register?: typeof registerStop) => (
     <div className={`cards ${busy ? "busy-dim" : ""}`}>
       {list.map(({ p, items }) => (
-        <ProjectCard key={p.path} p={p} items={items} flash={flash === p.path} onOpen={() => onOpen(p.path)} onVisit={() => onVisit(p.path)} />
+        <ProjectCard
+          key={p.path}
+          p={p}
+          items={items}
+          flash={flash === p.path}
+          onOpen={() => onOpen(p.path)}
+          onVisit={() => onVisit(p.path)}
+          registerStop={register}
+        />
       ))}
     </div>
   );
@@ -395,8 +418,19 @@ function ProjectGroups({
     <>
       <h3 className="list-title group-title">
         <span className="pulse" /> Running <span className="group-count">{active.length}</span>
+        {stoppableRows.length > 1 && (
+          <button
+            className="btn ghost small group-stop-all"
+            title={stoppingAll ? "Stopping…" : `Stop everything running in ${stoppableRows.map((r) => r.p.name).join(", ")}`}
+            aria-busy={stoppingAll}
+            disabled={stoppingAll}
+            onClick={stopAll}
+          >
+            <Stop /> {stoppingAll ? "Stopping…" : "Stop all"}
+          </button>
+        )}
       </h3>
-      {cards(active)}
+      {cards(active, registerStop)}
       {idle.length > 0 && (
         <>
           <h3 className="list-title group-title">
@@ -415,12 +449,15 @@ function ProjectCard({
   flash,
   onOpen,
   onVisit,
+  registerStop,
 }: {
   p: Project;
   items: RunningItem[];
   flash: boolean;
   onOpen: () => void;
   onVisit: () => void;
+  /** Lets the Running heading's "Stop all" stop this card's services; returns the unregister. */
+  registerStop?: (path: string, fn: () => Promise<void>) => () => void;
 }) {
   const names = items.map((i) => i.name);
   const active = items.length > 0;
@@ -440,6 +477,9 @@ function ProjectCard({
     if (failed) setError(errorText(failed.reason));
   };
   const stoppingAll = stoppable.length > 0 && stoppable.every((k) => stopping.has(k));
+  const stopMine = useRef(() => stop(stoppable));
+  stopMine.current = () => stop(stoppable);
+  useEffect(() => registerStop?.(p.path, () => stopMine.current()), [p.path, registerStop]);
   return (
     <div
       data-path={p.path}

@@ -318,7 +318,7 @@ export function installMocks() {
         case "remote_servers": return remoteServers;
         case "remote_has_secret": return true;
         case "remote_ssh_config_hosts": return [{ alias: "shop-prod", host: "203.0.113.24", user: "forge", port: null, identityFile: "~/.ssh/forge" }];
-        case "remote_default_steps": return ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", "php artisan queue:restart"];
+        case "remote_default_steps": return ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", "php artisan queue:restart", ...(args.octane ? ["php artisan octane:reload"] : [])];
         case "remote_save": {
           const srv = { ...args.server, id: args.server.id || `srv-${Date.now()}`, deploySteps: args.server.deploySteps.filter((x: string) => x.trim()) };
           remoteServers = remoteServers.some((x) => x.id === srv.id) ? remoteServers.map((x) => (x.id === srv.id ? srv : x)) : [...remoteServers, srv];

@@ -1162,6 +1162,10 @@ button.url:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .group-title { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; }
 .group-title:first-of-type { margin-top: 4px; }
 .group-title + .cards + .group-title { margin-top: 26px; }
+.group-stop-all { margin-left: auto; font-weight: 550; }
+.group-stop-all svg { flex-shrink: 0; }
+.group-stop-all:hover:not(:disabled) { color: var(--red-text); border-color: var(--red); background: color-mix(in srgb, var(--red) 8%, var(--paper)); }
+.group-stop-all:disabled { opacity: 0.6; cursor: default; }
 .group-count {
   font-size: 11px; font-weight: 600; color: var(--muted); padding: 1px 7px; border-radius: 99px;
   background: color-mix(in srgb, var(--ink) 6%, transparent); letter-spacing: 0;

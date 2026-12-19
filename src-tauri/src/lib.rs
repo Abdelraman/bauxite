@@ -608,8 +608,8 @@ fn remote_ssh_config_hosts() -> Vec<remote::config::SshHost> {
 }
 
 #[tauri::command]
-fn remote_default_steps() -> Vec<String> {
-    remote::config::laravel_steps()
+fn remote_default_steps(octane: bool) -> Vec<String> {
+    remote::config::laravel_steps(octane)
 }
 
 #[tauri::command]

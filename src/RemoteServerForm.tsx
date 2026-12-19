@@ -73,7 +73,7 @@ export default function RemoteServerForm({
     remoteApi.sshConfigHosts().then(setHosts).catch(() => {});
     if (server) remoteApi.hasSecret(server.id).then(setHasSecret).catch(() => {});
     else if (project && isLaravel(project.kind)) {
-      remoteApi.defaultSteps().then((d) => setSteps(d.join("\n"))).catch(() => {});
+      remoteApi.defaultSteps(!!project?.hasOctane).then((d) => setSteps(d.join("\n"))).catch(() => {});
       setS((x) => ({ ...x, logFile: "storage/logs/laravel.log", remotePath: `/var/www/${project.name}` }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -342,7 +342,7 @@ export default function RemoteServerForm({
           <label>
             <span className="rf-label-row">
               Deploy steps, one command per line, run in the project folder
-              <button type="button" className="linkish" onClick={() => remoteApi.defaultSteps().then((d) => setSteps(d.join("\n")))}>
+              <button type="button" className="linkish" onClick={() => remoteApi.defaultSteps(!!project?.hasOctane).then((d) => setSteps(d.join("\n")))}>
                 Use Laravel steps
               </button>
             </span>

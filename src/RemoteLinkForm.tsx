@@ -32,7 +32,7 @@ export default function RemoteLinkForm({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (laravel) remoteApi.defaultSteps().then((d) => setSteps(d.join("\n"))).catch(() => {});
+    if (laravel) remoteApi.defaultSteps(project.hasOctane).then((d) => setSteps(d.join("\n"))).catch(() => {});
   }, [laravel]);
 
   useEffect(() => {
@@ -155,7 +155,7 @@ export default function RemoteLinkForm({
               <label>
                 <span className="rf-label-row">
                   Deploy steps, one command per line, run in the project folder
-                  <button type="button" className="linkish" onClick={() => remoteApi.defaultSteps().then((d) => setSteps(d.join("\n")))}>
+                  <button type="button" className="linkish" onClick={() => remoteApi.defaultSteps(project.hasOctane).then((d) => setSteps(d.join("\n")))}>
                     Use Laravel steps
                   </button>
                 </span>
