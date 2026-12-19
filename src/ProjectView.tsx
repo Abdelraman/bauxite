@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AutoKind, isLaravel, Project, RustApp, Worker } from "./api";
-import { Activity, Bolt, Broadcast, ChevronLeft, Clock, Cloud, Gauge, Globe, Layers, Mail, Reveal, TerminalIcon } from "./icons";
+import { Activity, Bolt, Broadcast, ChevronLeft, Clock, Cloud, Gauge, Globe, Layers, Mail, Play, Reveal, TerminalIcon } from "./icons";
 import { KIND_LABEL, runningNames } from "./Projects";
 import TerminalPane from "./TerminalPane";
 import TechLogo from "./TechLogo";
@@ -12,6 +12,7 @@ import { AUTO_META, AutoSwitch, isFailed, useAutoServices } from "./autoServices
 import BackgroundPane from "./BackgroundPane";
 import VitePane from "./VitePane";
 import OctanePane from "./OctanePane";
+import AutostartDialog from "./AutostartDialog";
 import RemotePane from "./RemotePane";
 
 type Tab = "terminal" | "queues" | "horizon" | "scheduler" | "pulse" | "reverb" | "vite" | "octane" | "mail" | "remote";
@@ -74,6 +75,7 @@ export default function ProjectView({
   // Panes stay mounted once opened, so the shell keeps running across tab switches.
   const [seen, setSeen] = useState<Record<Tab, boolean>>({ terminal: true, queues: false, horizon: false, scheduler: false, pulse: false, reverb: false, vite: false, octane: false, mail: false, remote: false });
   const [remoteOn, setRemoteOn] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
   // Keep the chosen tab in view when the tab bar is wider than the window (after every render: badges and dots change its width).
   useEffect(() => {
@@ -141,11 +143,35 @@ export default function ProjectView({
           <button className="btn" disabled={!p.host} onClick={() => p.host && openUrl(`https://${p.host}`)}>
             <Globe /> Open site
           </button>
+          {!!services.list?.length && (
+            <button
+              className="btn"
+              title={autoServices ? "Choose what starts when you open the site" : "Auto-start is off in Settings"}
+              onClick={() => setAutoOpen(true)}
+            >
+              <Play /> Auto-start
+              <span className={`count-chip${autoServices ? "" : " off"}`}>
+                {autoServices ? `${services.list.filter((s) => !s.disabled).length}/${services.list.length}` : "Off"}
+              </span>
+            </button>
+          )}
           <button className="btn icon" title="Show in Finder" onClick={() => revealItemInDir(p.path)}>
             <Reveal />
           </button>
         </div>
       </header>
+
+      {autoOpen && services.list && (
+        <AutostartDialog
+          path={p.path}
+          name={p.name}
+          host={p.host}
+          list={services.list}
+          autoOn={autoServices}
+          onToggle={services.toggle}
+          onClose={() => setAutoOpen(false)}
+        />
+      )}
 
       <div className="seg" role="tablist" ref={tabsRef}>
         <button role="tab" aria-selected={tab === "terminal"} className={tab === "terminal" ? "on" : ""} onClick={() => show("terminal")}>

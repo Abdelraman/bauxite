@@ -108,7 +108,7 @@ const mails: any[] = [
 let mailEnv = { hasEnv: true, mailer: "log", host: "127.0.0.1", port: "2525", username: null as string | null, from: "hello@example.com", tag: "dine", ready: false };
 
 /** Auto-start leaves these alone unless turned on per project. */
-const OPT_IN = ["vite", "octane"];
+const OPT_IN = ["reverb", "queue", "scheduler", "pulse", "vite", "octane"];
 let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: { laravel: ["php artisan migrate:fresh --seed", "npm run dev"], "laravel-rust": ["cargo run"] } as Record<string, string[]>, uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, enabledServices: { "/Users/you/www/dine": ["vite"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites"), navLayout: (q.has("topnav") ? "top" : "side") as "side" | "top", theme: (q.get("theme") ?? "system") as "system" | "light" | "dark" };
 
 // Auto-start: dine was opened a few minutes ago, so its services run.

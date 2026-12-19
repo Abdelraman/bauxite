@@ -59,11 +59,12 @@ impl Kind {
         Kind::ALL.into_iter().find(|k| k.id() == s).ok_or_else(|| format!("unknown service: {s}"))
     }
 
-    /// Off unless turned on per project: Vite eats CPU in the machine (file
-    /// watching over the Mac share) and makes pages load unbundled modules;
-    /// nginx doesn't route `.test` sites to Octane, so it only costs.
+    /// Off unless turned on per project. Only Horizon starts with a site by
+    /// default: every other service costs memory in the machine (a PHP process
+    /// each, or Vite's file watching over the Mac share) for something most
+    /// visits don't need.
     pub fn opt_in(self) -> bool {
-        matches!(self, Kind::Vite | Kind::Octane)
+        self != Kind::Horizon
     }
 
     /// The command as shown in the UI.
@@ -770,13 +771,14 @@ mod tests {
     }
 
     #[test]
-    fn vite_and_octane_are_opt_in() {
+    fn only_horizon_starts_by_default() {
         let mut s = settings::Settings::default();
-        assert_eq!(disabled_in(&s, "/p"), [Kind::Vite, Kind::Octane]);
-        s.disabled_services.insert("/p".into(), vec!["horizon".into()]);
-        s.enabled_services.insert("/p".into(), vec!["vite".into()]);
-        assert_eq!(disabled_in(&s, "/p"), [Kind::Horizon, Kind::Octane]);
-        assert_eq!(disabled_in(&s, "/other"), [Kind::Vite, Kind::Octane]);
+        let rest = [Kind::Reverb, Kind::Queue, Kind::Scheduler, Kind::Pulse, Kind::Vite, Kind::Octane];
+        assert_eq!(disabled_in(&s, "/p"), rest);
+        s.disabled_services.insert("/p".into(), vec!["horizon".into(), "reverb".into()]);
+        s.enabled_services.insert("/p".into(), vec!["vite".into(), "scheduler".into()]);
+        assert_eq!(disabled_in(&s, "/p"), [Kind::Reverb, Kind::Horizon, Kind::Queue, Kind::Pulse, Kind::Octane]);
+        assert_eq!(disabled_in(&s, "/other"), rest);
     }
 
     #[test]

@@ -144,9 +144,9 @@ export default function SettingsPage({
           <div className="setting-text">
             <div className="setting-name">Start services when a site is opened</div>
             <p className="setting-sub">
-              The first request to a Laravel site starts what it uses: Reverb, Horizon or a queue worker, the scheduler, Pulse and
-              Vite. What starts this way stops after {AUTOSTART_IDLE_MIN} minutes with no requests. Turn single services off in a
-              project's Auto-start tab.
+              The first request to a Laravel site starts Horizon. Reverb, the scheduler, Pulse, Vite and the rest stay off until
+              you turn them on from the project's Auto-start button. What starts this way stops after {AUTOSTART_IDLE_MIN} minutes
+              with no requests.
             </p>
           </div>
           <label className="switch big">
