@@ -32,6 +32,7 @@ tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sy
 russh = "0.66"
 russh-sftp = "4"
 security-framework = "3"
+core-foundation = "0.10"
 # Encrypted server exports: Argon2id key, AES-256-GCM.
 aes-gcm = "0.11"
 argon2 = "0.6"

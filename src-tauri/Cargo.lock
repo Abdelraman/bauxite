@@ -381,6 +381,7 @@ dependencies = [
  "aes-gcm",
  "argon2",
  "base64 0.22.1",
+ "core-foundation",
  "getrandom 0.3.4",
  "portable-pty",
  "rcgen",

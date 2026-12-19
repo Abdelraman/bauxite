@@ -1,8 +1,8 @@
 //! Remote servers: where they are, how to log in, and what to run.
 //!
 //! They're stored by `store` (`servers.json`). Passwords, key passphrases and pasted
-//! keys never go there: they're kept in the macOS Keychain (service `Bauxite SSH`,
-//! account = server id, or `<id>.key` for a pasted key).
+//! keys never go there: they're kept in the macOS Keychain, all in one item (service
+//! `Bauxite SSH`, account `vault`), keyed by server id, or `<id>.key` for a pasted key.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -242,15 +242,93 @@ pub fn new_id() -> String {
 
 // ---- Keychain ----
 //
-// Every Keychain read can make macOS ask for the login password (always, for an
-// ad-hoc signed build after an update), so each secret is read at most once per
-// launch and kept in memory. Checking whether one exists reads attributes only,
-// which never asks.
+// macOS asks for the login password per Keychain item (and, for an ad-hoc signed
+// build, again after every update). So every secret lives in one item, the vault
+// (account `vault`): its data is a JSON map of account → secret, read at most once per
+// launch and kept in memory. Its comment lists the accounts it holds, so checking
+// whether a secret exists reads attributes only, which never asks.
+//
+// Older builds kept one item per account; those are moved into the vault the first
+// time they're read.
 
-fn cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-        std::sync::OnceLock::new();
-    CACHE.get_or_init(Default::default)
+const VAULT_ACCOUNT: &str = "vault";
+
+type Secrets = std::collections::BTreeMap<String, String>;
+
+/// The vault as read this launch (`None` until the first read).
+fn vault() -> &'static std::sync::Mutex<Option<Secrets>> {
+    static VAULT: std::sync::OnceLock<std::sync::Mutex<Option<Secrets>>> = std::sync::OnceLock::new();
+    VAULT.get_or_init(Default::default)
+}
+
+/// Attributes of an item under our service, read without its data (never asks).
+fn item_attrs(account: &str) -> Option<std::collections::HashMap<String, String>> {
+    use security_framework::item::{ItemClass, ItemSearchOptions};
+    ItemSearchOptions::new()
+        .class(ItemClass::generic_password())
+        .service(KEYCHAIN_SERVICE)
+        .account(account)
+        .load_attributes(true)
+        .search()
+        .ok()?
+        .first()?
+        .simplify_dict()
+}
+
+/// The accounts the vault holds, from its comment (never asks).
+fn vault_index() -> Option<Vec<String>> {
+    let attrs = item_attrs(VAULT_ACCOUNT)?;
+    Some(attrs.get("icmt").map(|c| c.split_whitespace().map(String::from).collect()).unwrap_or_default())
+}
+
+/// The vault's contents, reading the Keychain the first time (the one password ask).
+fn load_vault(slot: &mut Option<Secrets>) -> &mut Secrets {
+    slot.get_or_insert_with(|| {
+        security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, VAULT_ACCOUNT)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    })
+}
+
+fn save_vault(secrets: &Secrets) -> Result<(), String> {
+    use security_framework::item::{ItemAddOptions, ItemAddValue, ItemClass, ItemSearchOptions, ItemUpdateOptions, ItemUpdateValue};
+    use core_foundation::data::CFData;
+    let json = serde_json::to_vec(secrets).map_err(|e| e.to_string())?;
+    let index = secrets.keys().cloned().collect::<Vec<_>>().join(" ");
+    let err = |e: security_framework::base::Error| format!("Couldn't save to the Keychain: {e}");
+    if item_attrs(VAULT_ACCOUNT).is_some() {
+        let mut search = ItemSearchOptions::new();
+        search.class(ItemClass::generic_password()).service(KEYCHAIN_SERVICE).account(VAULT_ACCOUNT);
+        let mut update = ItemUpdateOptions::new();
+        update.set_value(ItemUpdateValue::Data(CFData::from_buffer(&json))).set_comment(&index);
+        security_framework::item::update_item(&search, &update).map_err(err)
+    } else {
+        ItemAddOptions::new(ItemAddValue::Data { class: ItemClass::generic_password(), data: CFData::from_buffer(&json) })
+            .set_service(KEYCHAIN_SERVICE)
+            .set_account_name(VAULT_ACCOUNT)
+            .set_label("Bauxite SSH")
+            .set_comment(&index)
+            .add()
+            .map_err(err)
+    }
+}
+
+/// Moves an older per-account item into the vault. Gives its secret, if there was one.
+fn migrate_legacy(account: &str, secrets: &mut Secrets) -> Option<String> {
+    item_attrs(account)?;
+    let secret = security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, account)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .filter(|s| !s.is_empty());
+    if let Some(s) = &secret {
+        secrets.insert(account.to_string(), s.clone());
+        if save_vault(secrets).is_err() {
+            return secret;
+        }
+    }
+    let _ = security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, account);
+    secret
 }
 
 /// The Keychain account holding a server's pasted private key.
@@ -275,44 +353,64 @@ pub fn check_key_text(text: &str, passphrase: Option<&str>) -> Result<String, St
     }
 }
 
-pub fn set_secret(id: &str, secret: &str) -> Result<(), String> {
-    security_framework::passwords::set_generic_password(KEYCHAIN_SERVICE, id, secret.as_bytes())
-        .map_err(|e| format!("Couldn't save to the Keychain: {e}"))?;
-    cache().lock().unwrap().insert(id.to_string(), secret.to_string());
+pub fn set_secret(account: &str, secret: &str) -> Result<(), String> {
+    let mut slot = vault().lock().unwrap();
+    let secrets = load_vault(&mut slot);
+    let old = secrets.insert(account.to_string(), secret.to_string());
+    if let Err(e) = save_vault(secrets) {
+        match old {
+            Some(v) => secrets.insert(account.to_string(), v),
+            None => secrets.remove(account),
+        };
+        return Err(e);
+    }
+    if item_attrs(account).is_some() {
+        let _ = security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, account);
+    }
     Ok(())
 }
 
-pub fn get_secret(id: &str) -> Option<String> {
-    if let Some(s) = cache().lock().unwrap().get(id) {
-        return Some(s.clone());
+pub fn get_secret(account: &str) -> Option<String> {
+    let mut slot = vault().lock().unwrap();
+    // Only read the vault when it might hold this account, so a server without a
+    // saved secret doesn't cost a password ask.
+    let in_vault = slot.as_ref().map(|v| v.contains_key(account))
+        .unwrap_or_else(|| vault_index().is_some_and(|i| i.iter().any(|a| a == account)));
+    if in_vault {
+        return load_vault(&mut slot).get(account).filter(|s| !s.is_empty()).cloned();
     }
-    let secret = security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, id)
-        .ok()
-        .and_then(|b| String::from_utf8(b).ok())
-        .filter(|s| !s.is_empty())?;
-    cache().lock().unwrap().insert(id.to_string(), secret.clone());
-    Some(secret)
+    if item_attrs(account).is_none() {
+        return None;
+    }
+    let secrets = load_vault(&mut slot);
+    migrate_legacy(account, secrets)
 }
 
 /// Whether a secret is saved, without reading it (so macOS doesn't ask).
-pub fn has_secret(id: &str) -> bool {
-    use security_framework::item::{ItemClass, ItemSearchOptions};
-    if cache().lock().unwrap().contains_key(id) {
+pub fn has_secret(account: &str) -> bool {
+    if let Some(v) = vault().lock().unwrap().as_ref() {
+        if v.contains_key(account) {
+            return true;
+        }
+    } else if vault_index().is_some_and(|i| i.iter().any(|a| a == account)) {
         return true;
     }
-    ItemSearchOptions::new()
-        .class(ItemClass::generic_password())
-        .service(KEYCHAIN_SERVICE)
-        .account(id)
-        .load_attributes(true)
-        .search()
-        .map(|r| !r.is_empty())
-        .unwrap_or(false)
+    item_attrs(account).is_some()
 }
 
-pub fn delete_secret(id: &str) -> Result<(), String> {
-    cache().lock().unwrap().remove(id);
-    security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, id).map_err(|e| e.to_string())
+pub fn delete_secret(account: &str) -> Result<(), String> {
+    let mut slot = vault().lock().unwrap();
+    let in_vault = slot.as_ref().map(|v| v.contains_key(account))
+        .unwrap_or_else(|| vault_index().is_some_and(|i| i.iter().any(|a| a == account)));
+    if in_vault {
+        let secrets = load_vault(&mut slot);
+        secrets.remove(account);
+        save_vault(secrets)?;
+    }
+    if item_attrs(account).is_some() {
+        security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, account).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 // ---- ~/.ssh/config ----
