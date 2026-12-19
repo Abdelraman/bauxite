@@ -140,9 +140,6 @@ export default function ProjectView({
           </p>
         </div>
         <div className="actions">
-          <button className="btn" disabled={!p.host} onClick={() => p.host && openUrl(`https://${p.host}`)}>
-            <Globe /> Open site
-          </button>
           {!!services.list?.length && (
             <button
               className="btn"
@@ -155,6 +152,9 @@ export default function ProjectView({
               </span>
             </button>
           )}
+          <button className="btn" disabled={!p.host} onClick={() => p.host && openUrl(`https://${p.host}`)}>
+            <Globe /> Open site
+          </button>
           <button className="btn icon" title="Show in Finder" onClick={() => revealItemInDir(p.path)}>
             <Reveal />
           </button>
@@ -169,6 +169,7 @@ export default function ProjectView({
           list={services.list}
           autoOn={autoServices}
           onToggle={services.toggle}
+          onSetAll={services.setAll}
           onClose={() => setAutoOpen(false)}
         />
       )}

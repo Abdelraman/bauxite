@@ -82,7 +82,23 @@ export function useAutoServices(path: string, enabled: boolean) {
     [list, path, load],
   );
 
-  return { list, status, error, setError, load, toggle };
+  /** Turns every service on or off; one write at a time, so they don't overwrite each other's settings. */
+  const setAll = useCallback(
+    async (on: boolean) => {
+      const change = (list ?? []).filter((x) => x.disabled === on).map((x) => x.kind);
+      if (!change.length) return;
+      setList((l) => l?.map((x) => (change.includes(x.kind) ? { ...x, disabled: !on } : x)) ?? l);
+      try {
+        for (const kind of change) await api.setServiceDisabled(path, kind, !on);
+      } catch (e) {
+        setError(errorText(e));
+      }
+      load();
+    },
+    [list, path, load],
+  );
+
+  return { list, status, error, setError, load, toggle, setAll };
 }
 
 export type AutoServices = ReturnType<typeof useAutoServices>;

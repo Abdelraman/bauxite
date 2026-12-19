@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, AutoKind, AutoService, errorText } from "./api";
 import { Activity, Bolt, Broadcast, Clock, Gauge, Layers, Play, Stop } from "./icons";
 import { AUTO_META, stopAndWait } from "./autoServices";
@@ -22,6 +22,7 @@ export default function AutostartDialog({
   list,
   autoOn,
   onToggle,
+  onSetAll,
   onClose,
 }: {
   path: string;
@@ -31,6 +32,7 @@ export default function AutostartDialog({
   /** Auto-start is on in Settings. */
   autoOn: boolean;
   onToggle: (k: AutoKind) => void;
+  onSetAll: (on: boolean) => void;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -39,7 +41,16 @@ export default function AutostartDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Horizon always comes first: it's the one that starts by default.
+  const rows = [...list].sort((a, b) => Number(b.kind === "horizon") - Number(a.kind === "horizon"));
   const on = list.filter((s) => !s.disabled).length;
+  const mixed = on > 0 && on < list.length;
+  // The master switch shows "some on" as a half state; only a DOM property can set that.
+  const masterRef = useRef<HTMLInputElement>(null);
+  // Every render: a click clears it in the DOM even when the state stays mixed.
+  useEffect(() => {
+    if (masterRef.current) masterRef.current.indeterminate = mixed;
+  });
   const running = list.filter((s) => s.worker?.running);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,15 +74,39 @@ export default function AutostartDialog({
         <div className="as-intro">
           <h2 id="as-title">Auto-start for {name}</h2>
           <p className="muted">
-            When you open {host ? <code>{host}</code> : "the site"}, Bauxite starts what's switched on here, and stops
-            it after 15 minutes without a visit.
+            Starts with {host ? <code>{host}</code> : "the site"}, stops after 15 idle minutes.
           </p>
         </div>
 
         {!autoOn && <div className="banner">Auto-start is off for every project. Turn it on in Settings to use these.</div>}
 
         <ul className="as-list">
-          {list.map((s) => {
+          <li className={`as-master ${on === 0 ? "off" : ""}`}>
+            <div className="as-text">
+              <div className="as-name">All services</div>
+              <div className="as-reason">
+                {on === list.length ? "Everything starts with the site" : on === 0 ? "Nothing starts with the site" : `${on} of ${list.length} start with the site`}
+              </div>
+            </div>
+            <div className="as-meter" aria-hidden>
+              {rows.map((s) => (
+                <span key={s.kind} className={s.disabled ? "" : "on"} />
+              ))}
+            </div>
+            <label className="switch big" title={on === list.length ? "Turn every service off" : "Turn every service on"}>
+              <input
+                ref={masterRef}
+                type="checkbox"
+                checked={on === list.length}
+                disabled={!autoOn}
+                onChange={() => onSetAll(on !== list.length)}
+                aria-label="Start every service with the site"
+                aria-checked={mixed ? "mixed" : on === list.length}
+              />
+              <span className="switch-track" aria-hidden />
+            </label>
+          </li>
+          {rows.map((s) => {
             const Icon = ICON[s.kind];
             const running = !!s.worker?.running;
             return (
@@ -110,7 +145,7 @@ export default function AutostartDialog({
 
         <div className="dialog-actions as-foot">
           <span className="muted">
-            {on} of {list.length} start with the site. Turning one off doesn't stop it if it's already running.
+            Switching one off doesn't stop it if it's already running.
           </span>
           <div className="as-foot-btns">
             {(running.length > 0 || stopping) && (
