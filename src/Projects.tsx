@@ -5,14 +5,14 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { terminalLineHeight, terminalSize, uiZoom } from "./zoom";
 import { api, AutoKind, errorText, Project, ProjectKind, RustApp, Settings, Worker } from "./api";
-import { Folder, Refresh, Reveal, Stop } from "./icons";
+import { Close, Folder, Grid, Plus, Refresh, Reveal, Stop } from "./icons";
 import { useRefresh } from "./useRefresh";
 import QuickOpen from "./QuickOpen";
 import ProjectView from "./ProjectView";
 import TechLogo from "./TechLogo";
 import { Globe, Search } from "./icons";
 import { AUTO_META, stopAndWait } from "./autoServices";
-import { recentProjects, touchRecent } from "./recent";
+import { OpenTabs, recentProjects, saveTabs, savedTabs, touchRecent } from "./recent";
 
 /** One thing running for a project; `kind` is set when Bauxite can stop it (the Rust app server idles out on its own). */
 export type RunningItem = { name: string; kind?: AutoKind };
@@ -78,13 +78,45 @@ export default function Projects({
   const [searching, setSearching] = useState(false);
   // The project picked in the search: scrolled to and highlighted for a moment.
   const [flash, setFlash] = useState<string | null>(null);
-  // The project open in its own view (by path).
-  const [openPath, setOpenPath] = useState<string | null>(null);
+  // Each opened project gets a tab; `active` is the one showing (null: the All projects list).
+  const [tabs, setTabs] = useState<OpenTabs>(savedTabs);
+  useEffect(() => saveTabs(tabs), [tabs]);
+  // Tabs whose project view has been shown. Restored tabs start their shell on first show, not at launch;
+  // shown ones stay mounted (hidden) so their terminals keep running while another tab shows.
+  const [mounted, setMounted] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    const a = tabs.active;
+    if (a) setMounted((m) => (m.has(a) ? m : new Set(m).add(a)));
+  }, [tabs.active]);
   // Projects opened lately, newest first: shown before the rest in the list and the search.
   const [recent, setRecent] = useState<string[]>(recentProjects);
+  /** Opens the project in a new tab, or shows its tab when it's already open. */
   const openProject = useCallback((path: string) => {
-    setOpenPath(path);
+    setTabs((t) => ({ paths: t.paths.includes(path) ? t.paths : [...t.paths, path], active: path }));
     setRecent(touchRecent(path));
+  }, []);
+  const showTab = useCallback((path: string) => setTabs((t) => ({ ...t, active: path })), []);
+  /** Back to the All projects list, the tabs stay open; the project that showed is highlighted in it. */
+  const showList = useCallback(() => {
+    setTabs((t) => {
+      if (t.active) setFlash(t.active);
+      return { ...t, active: null };
+    });
+  }, []);
+  /** Closes a tab (its shell ends); the next tab, else the one before, shows when it was the current one. */
+  const closeTab = useCallback((path: string) => {
+    setTabs((t) => {
+      const i = t.paths.indexOf(path);
+      if (i < 0) return t;
+      const paths = t.paths.filter((p) => p !== path);
+      return { paths, active: t.active === path ? (paths[i] ?? paths[i - 1] ?? null) : t.active };
+    });
+    setMounted((m) => {
+      if (!m.has(path)) return m;
+      const next = new Set(m);
+      next.delete(path);
+      return next;
+    });
   }, []);
   // Opening a project's site counts too: from Bauxite, or any visit nginx logs in the machine.
   const visited = useCallback((path: string) => setRecent(touchRecent(path)), []);
@@ -176,14 +208,10 @@ export default function Projects({
     if (searchRequest) setSearching(true);
   }, [searchRequest]);
 
-  // Projects picked in the sidebar while it shows: close the open project, like Back.
+  // Projects picked in the sidebar while it shows: back to the All projects list, like Back.
   useEffect(() => {
-    if (!listRequest) return;
-    setOpenPath((p) => {
-      if (p) setFlash(p);
-      return null;
-    });
-  }, [listRequest]);
+    if (listRequest) showList();
+  }, [listRequest, showList]);
 
   useEffect(() => {
     if (!flash) return;
@@ -219,7 +247,47 @@ export default function Projects({
   };
 
   const served = projects?.filter((p) => p.host).length ?? 0;
-  const current = openPath ? projects?.find((p) => p.path === openPath) : undefined;
+  // Open tabs whose folder still exists, in tab order.
+  const openProjects = projects ? tabs.paths.flatMap((path) => projects.filter((p) => p.path === path)) : [];
+  const current = openProjects.find((p) => p.path === tabs.active);
+
+  // ⌘1…8 jumps to a tab, ⌘9 to the last; ⌘⇧[ and ⌘⇧] step through them (All projects included).
+  useEffect(() => {
+    if (hidden) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.ctrlKey) return;
+      if (!e.shiftKey && e.key >= "1" && e.key <= "9") {
+        const n = Number(e.key);
+        const pick = n === 9 ? openProjects[openProjects.length - 1] : openProjects[n - 1];
+        if (!pick) return;
+        e.preventDefault();
+        showTab(pick.path);
+      } else if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+        e.preventDefault();
+        const order = [null, ...openProjects.map((p) => p.path)];
+        const at = order.indexOf(current?.path ?? null);
+        const next = order[(at + (e.code === "BracketLeft" ? -1 : 1) + order.length) % order.length];
+        if (next) showTab(next);
+        else showList();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // ⌘W (the app menu's Close Tab) closes the project tab that shows.
+  const currentPath = current?.path ?? null;
+  useEffect(() => {
+    if (hidden || !currentPath) return;
+    const un = listen("close-tab", () => closeTab(currentPath));
+    return () => {
+      un.then((f) => f());
+    };
+  }, [hidden, currentPath, closeTab]);
+
+  // The tab strip renders into the slot App keeps at the top of the window.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("project-tabs")), []);
 
   // Portaled to the body so it shows over any page, even while this one is hidden.
   const palette =
@@ -234,10 +302,7 @@ export default function Projects({
               onShow?.();
             }}
             onAllProjects={() => {
-              setOpenPath((p) => {
-                if (p) setFlash(p);
-                return null;
-              });
+              showList();
               onShow?.();
             }}
             onVisit={(p) => visited(p.path)}
@@ -247,40 +312,84 @@ export default function Projects({
         )
       : null;
 
-  if (current) {
-    return (
-      <>
-        {palette}
+  const strip =
+    slot && !hidden && dir && projects
+      ? createPortal(
+          <div className="ptabs" role="tablist" aria-label="Open projects" data-tauri-drag-region>
+            <button role="tab" aria-selected={!current} className={`ptab ptab-home ${current ? "" : "on"}`} onClick={showList}>
+              <Grid size={15} /> All projects
+            </button>
+            {openProjects.map((p, i) => {
+              const on = p.path === current?.path;
+              const busy = runningItems(workers[p.path], reverbs[p.path], extrasOf(p.path), rustOf(p.path)).length > 0;
+              const key = i < 8 ? `⌘${i + 1}` : i === openProjects.length - 1 ? "⌘9" : "";
+              return (
+                <div
+                  key={p.path}
+                  role="tab"
+                  tabIndex={0}
+                  aria-selected={on}
+                  className={`ptab ${on ? "on" : ""}`}
+                  title={key ? `${p.name} (${key})` : p.name}
+                  onClick={() => showTab(p.path)}
+                  onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(p.path)}
+                  // Middle-click closes, like a browser tab.
+                  onAuxClick={(e) => e.button === 1 && closeTab(p.path)}
+                >
+                  <TechLogo name={p.name} kind={p.kind} size={16} />
+                  <span className="ptab-name">{p.name}</span>
+                  {busy && <span className="ptab-run" title="Something runs for this project" />}
+                  <button
+                    className="ptab-x"
+                    title={on ? "Close tab (⌘W)" : "Close tab"}
+                    aria-label={`Close ${p.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeTab(p.path);
+                    }}
+                  >
+                    <Close size={12} />
+                  </button>
+                </div>
+              );
+            })}
+            <button className="ptab-new" title="Open a project (⌘P)" aria-label="Open a project" onClick={() => setSearching(true)} disabled={!projects.length}>
+              <Plus size={15} />
+            </button>
+          </div>,
+          slot,
+        )
+      : null;
+
+  return (
+    <>
+    {palette}
+    {strip}
+    {openProjects
+      .filter((p) => mounted.has(p.path) || p.path === current?.path)
+      .map((p) => (
         <ProjectView
-          key={current.path}
-          hidden={hidden}
-          project={current}
+          key={p.path}
+          hidden={hidden || p.path !== current?.path}
+          project={p}
           machine={machine}
-          worker={workers[current.path] ?? null}
-          onWorker={(w) => onWorker(current.path, w)}
-          reverb={reverbs[current.path] ?? null}
-          onReverb={(w) => onReverb(current.path, w)}
-          extras={extrasOf(current.path)}
-          rustApp={rustOf(current.path)}
+          worker={workers[p.path] ?? null}
+          onWorker={(w) => onWorker(p.path, w)}
+          reverb={reverbs[p.path] ?? null}
+          onReverb={(w) => onReverb(p.path, w)}
+          extras={extrasOf(p.path)}
+          rustApp={rustOf(p.path)}
           autoServices={settings?.autoServices ?? true}
-          favorites={settings?.favorites?.[current.kind] ?? []}
-          favoritesScope={KIND_LABEL[current.kind]}
+          favorites={settings?.favorites?.[p.kind] ?? []}
+          favoritesScope={KIND_LABEL[p.kind]}
           // The window is zoomed by the interface size; undo that so the terminal shows its own size.
           terminalFontSize={terminalSize(settings) / uiZoom(settings)}
           terminalLineHeight={terminalLineHeight(settings)}
-          onFavorites={async (list) => onSettings(await api.setFavorites(current.kind, list))}
-          onBack={() => {
-            setFlash(current.path);
-            setOpenPath(null);
-          }}
+          onFavorites={async (list) => onSettings(await api.setFavorites(p.kind, list))}
+          onBack={showList}
         />
-      </>
-    );
-  }
-
-  return (
-    <section hidden={hidden}>
-      {palette}
+      ))}
+    <section hidden={hidden || !!current}>
       <header className="page-head">
         <div>
           <h1>Projects</h1>
@@ -355,6 +464,7 @@ export default function Projects({
         </>
       )}
     </section>
+    </>
   );
 }
 

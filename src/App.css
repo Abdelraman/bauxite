@@ -2187,3 +2187,47 @@ div.server-pill { cursor: pointer; user-select: none; -webkit-user-select: none;
 .editor-confirm .muted { font-size: 13px; line-height: 1.5; }
 .editor-confirm .editor-discard { margin-right: auto; color: var(--red-text); }
 .editor-confirm .dialog-actions { margin-top: 8px; }
+
+/* ---------- open-project tabs (Projects) ---------- */
+.ptabs-slot:empty { display: none; }
+/* With the sidebar, the tabs take the empty title-bar row of the main column. */
+.shell:not(.nav-top):not(.side-collapsed) .main > .drag:has(+ .ptabs-slot:not(:empty)) { height: 0; }
+.ptabs {
+  display: flex; align-items: flex-end; gap: 2px; height: 41px; padding: 0 14px; flex-shrink: 0;
+  /* the bottom line is an inset shadow, so the active tab (painted over it) can hide it */
+  background: var(--side); box-shadow: inset 0 -1px 0 var(--line);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+.ptabs::-webkit-scrollbar { display: none; }
+.ptab {
+  all: unset; box-sizing: border-box; position: relative; display: flex; align-items: center; gap: 7px;
+  height: 33px; padding: 0 8px 0 14px; border-radius: 9px 9px 0 0; flex-shrink: 0; width: 180px; min-width: 0;
+  color: var(--muted); font-weight: 500; font-size: 13px; cursor: pointer; user-select: none;
+  transition: color 0.12s, background 0.12s;
+}
+.ptab:hover:not(.on) { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+/* open at the bottom: the active tab and the page below read as one surface */
+.ptab.on { color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-bottom: 0; }
+.ptab:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.ptab-home { width: auto; padding: 0 16px; }
+.ptab-home.on svg { color: var(--red); }
+.ptab .tech, .ptab .ore { flex-shrink: 0; }
+/* only the showing tab's logo is in full colour; the rest fade back until hovered */
+.ptab:not(.on) .tech, .ptab:not(.on) .ore { filter: grayscale(1); opacity: 0.55; transition: filter 0.15s, opacity 0.15s; }
+.ptab:not(.on):hover .tech, .ptab:not(.on):hover .ore { filter: none; opacity: 0.9; }
+.ptab-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ptab-run { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+.ptab-x {
+  all: unset; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; flex-shrink: 0;
+  color: var(--muted); opacity: 0; cursor: pointer; transition: opacity 0.1s, background 0.1s;
+}
+.ptab:hover .ptab-x, .ptab.on .ptab-x, .ptab-x:focus-visible { opacity: 1; }
+.ptab-x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.ptab-new {
+  all: unset; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 0 3px 4px; border-radius: 7px; flex-shrink: 0;
+  color: var(--muted); cursor: pointer;
+}
+.ptab-new:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.ptab-new:disabled { opacity: 0.4; cursor: default; }
+/* the strip already separates the page from the top bar */
+.nav-top .main:has(> .ptabs-slot:not(:empty)) .page { padding-top: 8px; }

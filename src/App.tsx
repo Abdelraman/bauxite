@@ -46,7 +46,7 @@ export default function App() {
 
   useEffect(() => {
     refresh();
-    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, navLayout: "top", theme: "system" }));
+    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, navLayout: "side", theme: "system" }));
   }, [refresh]);
 
   // While OrbStack is missing, keep checking so the screen moves on once it's installed.
@@ -142,7 +142,7 @@ export default function App() {
     if (p === "machines") setManaging(null);
   };
 
-  // The menu as a bar across the top (Settings → Appearance); hiding only applies to the sidebar.
+  // The menu sits in a sidebar unless Settings → Appearance puts it in a bar across the top; hiding only applies to the sidebar.
   const top = settings?.navLayout === "top";
   const side = useSidebar(!top);
 
@@ -244,6 +244,8 @@ export default function App() {
             </button>
           )}
         </div>
+        {/* Projects puts its open-project tabs here, across the whole window. */}
+        <div id="project-tabs" className="ptabs-slot" />
         <div className="page">
           {settingsOpen && <SettingsPage settings={settings} onSettings={setSettings} />}
           {termVisited && (

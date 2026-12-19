@@ -346,3 +346,18 @@ export const ArrowUp = ({ size }: P) => (
     <path d="M12 19V5M6 11l6-6 6 6" />
   </svg>
 );
+
+export const Grid = ({ size }: P) => (
+  <svg {...base(size)}>
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+    <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+    <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+    <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+  </svg>
+);
+
+export const Close = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M7 7l10 10M17 7 7 17" />
+  </svg>
+);

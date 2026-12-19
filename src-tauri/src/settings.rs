@@ -38,7 +38,7 @@ pub struct Settings {
     #[serde(default = "yes")]
     pub auto_update: bool,
     /// Where the app's menu sits: `side` (a sidebar on the left) or `top` (a bar across the window).
-    #[serde(default = "top")]
+    #[serde(default = "side")]
     pub nav_layout: String,
     /// Colours: `system` (follow macOS), `light` or `dark`.
     #[serde(default = "system")]
@@ -57,8 +57,8 @@ pub fn check_theme(v: &str) -> Result<String, String> {
     }
 }
 
-fn top() -> String {
-    "top".into()
+fn side() -> String {
+    "side".into()
 }
 
 /// The menu layouts the UI knows.
@@ -88,7 +88,7 @@ impl Default for Settings {
             auto_config_cache: true,
             sites_enabled: false,
             auto_update: true,
-            nav_layout: top(),
+            nav_layout: side(),
             theme: system(),
         }
     }
