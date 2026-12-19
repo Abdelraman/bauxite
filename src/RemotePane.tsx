@@ -9,6 +9,7 @@ import RemoteServerForm from "./RemoteServerForm";
 import RemoteTerminal from "./RemoteTerminal";
 import { osShort, REMOTE_COLORS, RemoteColor, remoteApi, RemoteServer, ServerUse } from "./remoteApi";
 import DialogClose from "./DialogClose";
+import { loadTab, saveTab } from "./lastTab";
 
 type Sub = "terminal" | "files" | "deploy" | "logs";
 const SUBS: { id: Sub; label: string; icon: typeof TerminalIcon }[] = [
@@ -23,18 +24,10 @@ type HostKeyAsk = { server: RemoteServer; fingerprint: string; algorithm: string
 // The sub-tab last used in each project ("" for the Servers page), so opening a server lands there again.
 const SUB_KEY = "bauxite.remoteSub";
 const lastSub = (path: string, allowed: Sub[]): Sub => {
-  try {
-    const v = JSON.parse(localStorage.getItem(SUB_KEY) ?? "{}")[path];
-    if (allowed.includes(v)) return v;
-  } catch {}
-  return "terminal";
+  const v = loadTab(SUB_KEY, path) as Sub | undefined;
+  return v && allowed.includes(v) ? v : "terminal";
 };
-const saveSub = (path: string, sub: Sub) => {
-  try {
-    const all = JSON.parse(localStorage.getItem(SUB_KEY) ?? "{}");
-    localStorage.setItem(SUB_KEY, JSON.stringify({ ...all, [path]: sub }));
-  } catch {}
-};
+const saveSub = (path: string, sub: Sub) => saveTab(SUB_KEY, path, sub);
 
 const AUTH_LABEL = { agent: "SSH keys", key: "Private key", password: "Password" } as const;
 

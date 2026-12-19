@@ -14,6 +14,7 @@ import VitePane from "./VitePane";
 import OctanePane from "./OctanePane";
 import AutostartDialog from "./AutostartDialog";
 import RemotePane from "./RemotePane";
+import { loadTab, saveTab } from "./lastTab";
 
 type Tab = "terminal" | "queues" | "horizon" | "scheduler" | "pulse" | "reverb" | "vite" | "octane" | "mail" | "remote";
 
@@ -23,6 +24,10 @@ const BACKGROUND = [
   { kind: "scheduler", label: "Scheduler", icon: Clock },
   { kind: "pulse", label: "Pulse", icon: Activity },
 ] as const;
+
+/** Tabs every project shows, so a saved one always comes back. */
+const ALWAYS: Tab[] = ["terminal", "queues", "mail", "remote"];
+const TAB_KEY = "bauxite.projectTab";
 
 /** Green while it runs, red when it ended on its own. */
 function TabDot({ w, name }: { w: Worker | null | undefined; name: string }) {
@@ -74,9 +79,14 @@ export default function ProjectView({
   /** Off while the open-projects tab strip shows: its All projects tab goes back. */
   showBack?: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>("terminal");
+  // Reopen on the tab last used in this project, when the project still has it.
+  const [saved] = useState(() => loadTab(TAB_KEY, p.path) as Tab | undefined);
+  const [tab, setTab] = useState<Tab>(() => {
+    const ok = saved === "reverb" ? p.hasReverb : saved === "vite" ? !!p.devScript : saved === "octane" ? p.hasOctane : saved && ALWAYS.includes(saved);
+    return ok ? saved! : "terminal";
+  });
   // Panes stay mounted once opened, so the shell keeps running across tab switches.
-  const [seen, setSeen] = useState<Record<Tab, boolean>>({ terminal: true, queues: false, horizon: false, scheduler: false, pulse: false, reverb: false, vite: false, octane: false, mail: false, remote: false });
+  const [seen, setSeen] = useState<Record<Tab, boolean>>(() => ({ terminal: false, queues: false, horizon: false, scheduler: false, pulse: false, reverb: false, vite: false, octane: false, mail: false, remote: false, [tab]: true }));
   const [remoteOn, setRemoteOn] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -93,13 +103,24 @@ export default function ProjectView({
     return () => cancelAnimationFrame(id);
   });
   const [unread, setUnread] = useState(0);
-  const show = (t: Tab) => {
+  const restoring = useRef(BACKGROUND.some((b) => b.kind === saved));
+  const show = (t: Tab, remember = true) => {
     setTab(t);
     setSeen((s) => ({ ...s, [t]: true }));
+    if (remember) {
+      restoring.current = false;
+      saveTab(TAB_KEY, p.path, t);
+    }
   };
 
   const laravel = isLaravel(p.kind);
   const services = useAutoServices(p.path, laravel && !!machine);
+  // Horizon, Scheduler and Pulse tabs appear once the services load, so a saved one is restored then.
+  useEffect(() => {
+    if (!restoring.current || !services.list) return;
+    restoring.current = false;
+    if (machine && services.list.some((s) => s.kind === saved)) show(saved!, false);
+  }, [services.list]);
   const autoSwitch = (...kinds: AutoKind[]) => (
     <AutoSwitch svc={services.list?.find((s) => kinds.includes(s.kind))} autoOn={autoServices} onToggle={services.toggle} />
   );
