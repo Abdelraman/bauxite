@@ -91,9 +91,17 @@ pub(super) async fn exec_stream(
 }
 
 /// Wraps a command so it runs in the project folder under the user's login shell (PATH from their profile).
+/// Steps run on a PTY with nobody to type into it, so git is told never to ask for a username
+/// or password: an HTTPS remote without a token fails at once instead of waiting forever.
 fn in_folder(s: &RemoteServer, cmd: &str) -> String {
     let inner = format!("cd {} && {}", shq(&s.remote_path), cmd);
-    format!("exec \"${{SHELL:-/bin/sh}}\" -lc {}", shq(&inner))
+    format!("exec env GIT_TERMINAL_PROMPT=0 \"${{SHELL:-/bin/sh}}\" -lc {}", shq(&inner))
+}
+
+/// git failed because the remote wants a login (HTTPS without a token).
+fn needs_git_login(out: &str) -> bool {
+    let o = out.to_lowercase();
+    o.contains("terminal prompts disabled") || o.contains("could not read username") || o.contains("could not read password")
 }
 
 /// `job`: [`RemoteServer::job`], the server in one project.
@@ -250,7 +258,14 @@ impl Remotes {
             for (index, step) in s.deploy_steps.iter().enumerate().skip(from) {
                 emit(DeployEvent::Step { server_id: id.clone(), project: project.clone(), index, state: "running", code: None });
                 emit(out(format!("\r\n{BOLD}▸ {step}{RESET}\r\n")));
-                let ended = exec_stream(&conn, &in_folder(&s, step), true, &mut stop, |d| emit(out(d))).await;
+                let mut seen = String::new();
+                let ended = exec_stream(&conn, &in_folder(&s, step), true, &mut stop, |d| {
+                    if seen.len() < 64 * 1024 {
+                        seen.push_str(&d);
+                    }
+                    emit(out(d))
+                })
+                .await;
                 let (state, code) = match ended {
                     Ok(Ended::Exit(0)) => ("ok", Some(0)),
                     Ok(Ended::Exit(c)) => ("failed", Some(c)),
@@ -272,6 +287,11 @@ impl Remotes {
                     _ => {
                         let why = code.map(|c| format!("exit code {c}")).unwrap_or_else(|| "no exit code".into());
                         emit(out(format!("{RED}✗ failed ({why}){RESET}\r\n")));
+                        if needs_git_login(&seen) {
+                            emit(out(format!(
+                                "{DIM}git needs a login to pull from origin. Set up Git access (below the steps), then deploy again.{RESET}\r\n"
+                            )));
+                        }
                         result = (false, false, Some(index));
                         break;
                     }
@@ -331,7 +351,7 @@ mod tests {
         let s = RemoteServer { remote_path: "/var/www/app".into(), ..Default::default() };
         assert_eq!(
             in_folder(&s, "php artisan migrate --force"),
-            r#"exec "${SHELL:-/bin/sh}" -lc 'cd '\''/var/www/app'\'' && php artisan migrate --force'"#
+            r#"exec env GIT_TERMINAL_PROMPT=0 "${SHELL:-/bin/sh}" -lc 'cd '\''/var/www/app'\'' && php artisan migrate --force'"#
         );
     }
 
