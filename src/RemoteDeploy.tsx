@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { errorText } from "./api";
 import { Check, Pencil, Restart, Rocket, Stop } from "./icons";
@@ -8,7 +8,7 @@ import { useLogTerm } from "./useLogTerm";
 import DialogClose from "./DialogClose";
 
 /** Production-looking servers ask before deploying. */
-const risky = (s: RemoteServer) => s.color === "red" || /prod|live/i.test(s.label);
+export const risky = (s: RemoteServer) => s.color === "red" || /prod|live/i.test(s.label);
 
 type Props = {
   /** The project (its path), or { path: "" } on the Servers page. */
@@ -19,6 +19,9 @@ type Props = {
   lineHeight: number;
   onEdit: () => void;
   onHostKey: (fingerprint: string, algorithm: string, retry: () => void) => void;
+  /** Set by a server row's Deploy: start at once (already confirmed there). `n` tells repeated requests apart. */
+  autoStart?: { from: number; n: number } | null;
+  onAutoStarted?: () => void;
 };
 
 /** Runs the server's deploy steps in order, stopping at the first failure; retry picks up from there. */
@@ -46,16 +49,9 @@ function DeployRunner({
   lineHeight,
   onEdit,
   onHostKey,
-}: {
-  /** The project (its path), or { path: "" } on the Servers page. */
-  project: { path: string };
-  server: RemoteServer;
-  active: boolean;
-  fontSize: number;
-  lineHeight: number;
-  onEdit: () => void;
-  onHostKey: (fingerprint: string, algorithm: string, retry: () => void) => void;
-}) {
+  autoStart,
+  onAutoStarted,
+}: Props) {
   const steps = server.deploySteps;
   const [states, setStates] = useState<(StepState | null)[]>([]);
   const [codes, setCodes] = useState<(number | null)[]>([]);
@@ -66,6 +62,9 @@ function DeployRunner({
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true });
+
+  // Resolves once the output listener is in place, so an auto-started deploy loses none of it.
+  const listening = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     const un = listen<DeployEvent>("remote-deploy", ({ payload: e }) => {
@@ -79,6 +78,7 @@ function DeployRunner({
         setResult(e);
       }
     });
+    listening.current = un;
     return () => {
       un.then((f) => f());
     };
@@ -116,6 +116,16 @@ function DeployRunner({
       else setError(msg);
     }
   };
+
+  // The request already handled, so effects running twice (StrictMode, re-renders) never deploy twice.
+  const handled = useRef<number | null>(null);
+  useEffect(() => {
+    if (!autoStart || handled.current === autoStart.n) return;
+    handled.current = autoStart.n;
+    onAutoStarted?.();
+    if (!running) listening.current.then(() => start(autoStart.from));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart?.n]);
 
   const ask = (from: number) => (risky(server) ? setConfirm(from) : start(from));
   const failedAt = result && !result.ok ? result.failedAt : null;

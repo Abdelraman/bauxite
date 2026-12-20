@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, Project } from "./api";
-import { Check, ChevronLeft, Cloud, Folder, Gear, Key, Logs, Pencil, Plus, Rocket, Search, TerminalIcon } from "./icons";
+import { Check, ChevronDown, ChevronLeft, Cloud, Folder, Key, Logs, Pencil, Plus, Restart, Rocket, Search, TerminalIcon } from "./icons";
+import { listen } from "@tauri-apps/api/event";
 import RemoteLinkForm from "./RemoteLinkForm";
-import RemoteDeploy from "./RemoteDeploy";
+import RemoteDeploy, { risky } from "./RemoteDeploy";
 import RemoteFiles from "./RemoteFiles";
 import RemoteLogs from "./RemoteLogs";
 import RemoteServerForm from "./RemoteServerForm";
 import RemoteTerminal from "./RemoteTerminal";
-import { osShort, REMOTE_COLORS, RemoteColor, remoteApi, RemoteServer, ServerUse } from "./remoteApi";
+import { DeployEvent, osShort, REMOTE_COLORS, RemoteColor, remoteApi, RemoteServer, ServerUse } from "./remoteApi";
 import DialogClose from "./DialogClose";
 import { loadTab, saveTab } from "./lastTab";
 
@@ -28,6 +29,34 @@ const lastSub = (path: string, allowed: Sub[]): Sub => {
   return v && allowed.includes(v) ? v : "terminal";
 };
 const saveSub = (path: string, sub: Sub) => saveTab(SUB_KEY, path, sub);
+
+/** How each server's latest deploy in a project went, shown on its row. Finished ones are kept across launches. */
+type DeployInfo = { state: "running" | "ok" | "failed" | "stopped"; at: number; step: number; total: number };
+const DEPLOY_KEY = "bauxite.lastDeploy";
+const loadDeploys = (path: string): Record<string, DeployInfo> => {
+  try {
+    return JSON.parse(localStorage.getItem(DEPLOY_KEY) ?? "{}")[path] ?? {};
+  } catch {
+    return {};
+  }
+};
+const saveDeploy = (path: string, id: string, info: DeployInfo) => {
+  try {
+    const all = JSON.parse(localStorage.getItem(DEPLOY_KEY) ?? "{}");
+    all[path] = { ...all[path], [id]: info };
+    localStorage.setItem(DEPLOY_KEY, JSON.stringify(all));
+  } catch {}
+};
+
+const ago = (t: number) => {
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return d < 30 ? `${d}d ago` : new Date(t).toLocaleDateString();
+};
 
 const AUTH_LABEL = { agent: "SSH keys", key: "Private key", password: "Password" } as const;
 
@@ -74,7 +103,15 @@ export default function RemotePane({
   const [confirmConnect, setConfirmConnect] = useState<RemoteServer | null>(null);
   const [menu, setMenu] = useState(false);
   // The right-click menu of a server tab or row.
-  const [ctx, setCtx] = useState<{ x: number; y: number; server: RemoteServer } | null>(null);
+  // "deploy" is the menu under a row's Deploy arrow; otherwise the server's own menu.
+  const [ctx, setCtx] = useState<{ x: number; y: number; server: RemoteServer; kind?: "deploy" } | null>(null);
+  const [deploys, setDeploys] = useState<Record<string, DeployInfo>>(() => loadDeploys(path));
+  // A row's Deploy asks for its server's Deploy tab to start right away.
+  const [autoDeploy, setAutoDeploy] = useState<{ id: string; from: number; n: number } | null>(null);
+  // A production-looking server waiting for "Deploy" in the confirm dialog.
+  const [confirmDeploy, setConfirmDeploy] = useState<{ server: RemoteServer; from: number } | null>(null);
+  // Re-renders the rows now and then so "2m ago" stays true.
+  const [, setTick] = useState(0);
   const ctxRef = useRef<HTMLDivElement>(null);
   // Dragging a server row to reorder the project's list: where it came from, where it would land.
   const [drag, setDrag] = useState<{ id: string; from: number; to: number; dy: number; h: number } | null>(null);
@@ -113,6 +150,41 @@ export default function RemotePane({
 
   const server = servers?.find((s) => s.id === current) ?? null;
 
+  // Follows every deploy in this project (whichever way it started) for the rows' status.
+  const listedRef = useRef<RemoteServer[]>([]);
+  listedRef.current = servers ?? [];
+  useEffect(() => {
+    if (!path) return;
+    setDeploys(loadDeploys(path));
+    const un = listen<DeployEvent>("remote-deploy", ({ payload: e }) => {
+      if (e.kind === "output") return;
+      const srv = listedRef.current.find((x) => x.id === e.serverId);
+      if (!srv || srv.project !== e.project) return;
+      const total = srv.deploySteps.length;
+      if (e.kind === "step") {
+        if (e.state === "running") setDeploys((d) => ({ ...d, [e.serverId]: { state: "running", at: Date.now(), step: e.index, total } }));
+        return;
+      }
+      const info: DeployInfo = {
+        state: e.ok ? "ok" : e.stopped ? "stopped" : "failed",
+        at: Date.now(),
+        step: e.failedAt ?? Math.max(0, total - 1),
+        total,
+      };
+      saveDeploy(path, e.serverId, info);
+      setDeploys((d) => ({ ...d, [e.serverId]: info }));
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [path]);
+
+  useEffect(() => {
+    if (!project) return;
+    const t = setInterval(() => setTick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, [project]);
+
   useEffect(() => {
     if (!server) return;
     saveSub(path, sub);
@@ -136,6 +208,29 @@ export default function RemotePane({
     } else connect(id);
   };
 
+  /** Opens the server on its Deploy tab and starts deploying there, so the steps and output are on screen. */
+  const runDeploy = (id: string, from: number) => {
+    connect(id);
+    setSub("deploy");
+    if (deploys[id]?.state !== "running") setAutoDeploy({ id, from, n: Date.now() });
+  };
+
+  /** A row's Deploy: production-looking servers ask first; with no steps yet it opens them for editing. */
+  const quickDeploy = (s: RemoteServer, from = 0) => {
+    setCtx(null);
+    if (s.deploySteps.length === 0) setForm({ server: s });
+    else if (deploys[s.id]?.state === "running") runDeploy(s.id, from);
+    else if (risky(s)) setConfirmDeploy({ server: s, from });
+    else runDeploy(s.id, from);
+  };
+
+  /** Shows the Deploy tab without starting anything. */
+  const showDeploy = (id: string) => {
+    setCtx(null);
+    connect(id);
+    setSub("deploy");
+  };
+
   /** Closes the server's terminals, file browser and log tail, and its SSH connection. */
   const disconnect = (id: string) => {
     setSeen(({ [id]: _, ...rest }) => rest);
@@ -151,11 +246,15 @@ export default function RemotePane({
   };
 
   useEffect(() => {
-    if (!confirmConnect) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setConfirmConnect(null);
+    if (!confirmConnect && !confirmDeploy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setConfirmConnect(null);
+      setConfirmDeploy(null);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirmConnect]);
+  }, [confirmConnect, confirmDeploy]);
 
   // The + menu closes on a click outside it or Esc.
   useEffect(() => {
@@ -182,7 +281,9 @@ export default function RemotePane({
   useEffect(() => {
     if (!ctx) return;
     const close = () => setCtx(null);
-    const onDown = (e: MouseEvent) => !ctxRef.current?.contains(e.target as Node) && close();
+    // The button that opened a row menu toggles it itself.
+    const onDown = (e: MouseEvent) =>
+      !ctxRef.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".split-arrow, .row-more") && close();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -307,6 +408,18 @@ export default function RemotePane({
     setCtx({ x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 190), server: s });
   };
 
+  /** Opens a menu under a row's button (right-aligned to it), or above it near the bottom of the window. */
+  const openMenuAt = (e: React.MouseEvent<HTMLElement>, s: RemoteServer, kind?: "deploy") => {
+    e.stopPropagation();
+    setMenu(false);
+    if (ctx && ctx.server.id === s.id && ctx.kind === kind) return setCtx(null);
+    const r = e.currentTarget.getBoundingClientRect();
+    const w = kind ? 290 : 220;
+    const h = kind ? Math.min(360, 150 + s.deploySteps.length * 34) : 190;
+    const below = r.bottom + 6 + h < window.innerHeight;
+    setCtx({ x: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), y: below ? r.bottom + 6 : Math.max(8, r.top - 6 - h), server: s, kind });
+  };
+
   // From the right-click menu: recolour at once, keeping any open session.
   const recolor = (s: RemoteServer, c: RemoteColor) => {
     if (s.color === c) return;
@@ -320,7 +433,61 @@ export default function RemotePane({
     });
   };
 
-  const ctxMenu = ctx && (
+  const dep = ctx?.kind === "deploy" ? deploys[ctx.server.id] : undefined;
+  const deployMenu = ctx?.kind === "deploy" && (
+    <div ref={ctxRef} className="ctx-menu deploy-menu" role="menu" style={{ left: ctx.x, top: ctx.y }} onContextMenu={(e) => e.preventDefault()}>
+      <div className={`ctx-title env-${ctx.server.color}`}>
+        <Rocket size={13} />
+        Deploy {ctx.server.label}
+      </div>
+      {dep?.state === "running" ? (
+        <button role="menuitem" autoFocus onClick={() => showDeploy(ctx.server.id)}>
+          <span className="spinner" /> Show deploy in progress
+        </button>
+      ) : (
+        <>
+          <button role="menuitem" autoFocus onClick={() => quickDeploy(ctx.server)}>
+            <Rocket size={14} /> Deploy now
+            {risky(ctx.server) && <span className="menu-tag">Confirms first</span>}
+          </button>
+          {(dep?.state === "failed" || dep?.state === "stopped") && dep.step < ctx.server.deploySteps.length && (
+            <button role="menuitem" onClick={() => quickDeploy(ctx.server, dep.step)}>
+              <Restart size={14} /> Retry from step {dep.step + 1}
+            </button>
+          )}
+        </>
+      )}
+      {dep?.state !== "running" && ctx.server.deploySteps.length > 1 && (
+        <>
+          <div className="ctx-sep" />
+          <div className="ctx-label">Start from a step</div>
+          <div className="deploy-menu-steps">
+            {ctx.server.deploySteps.map((cmd, i) => (
+              <button key={i} role="menuitem" className="deploy-menu-step" title={cmd} onClick={() => quickDeploy(ctx.server, i)}>
+                <span className="deploy-menu-n">{i + 1}</span>
+                <code>{cmd}</code>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="ctx-sep" />
+      <button role="menuitem" onClick={() => showDeploy(ctx.server.id)}>
+        <Logs size={14} /> Open Deploy tab
+      </button>
+      <button
+        role="menuitem"
+        onClick={() => {
+          setForm({ server: ctx.server });
+          setCtx(null);
+        }}
+      >
+        <Pencil size={14} /> Edit deploy steps…
+      </button>
+    </div>
+  );
+
+  const ctxMenu = ctx && !ctx.kind && (
     <div ref={ctxRef} className="ctx-menu" role="menu" style={{ left: ctx.x, top: ctx.y }} onContextMenu={(e) => e.preventDefault()}>
       <div className={`ctx-title env-${ctx.server.color}`}>
         <span className="env-dot" />
@@ -706,6 +873,7 @@ export default function RemotePane({
                           <span className="pulse" /> Connected
                         </span>
                       )}
+                      {project && deploys[s.id] && <DeployBadge info={deploys[s.id]} onClick={() => showDeploy(s.id)} />}
                     </div>
                     <div className="row-sub server-sub">
                       {s.os && (
@@ -728,16 +896,49 @@ export default function RemotePane({
                     </div>
                   </div>
                   <div className="actions">
-                    <button className="btn icon ghost" title={`Edit ${s.label}`} onClick={() => setForm({ server: s })}>
-                      <Gear size={15} />
-                    </button>
-                    {live && (
-                      <button className="btn ghost" onClick={() => disconnect(s.id)}>
-                        Disconnect
-                      </button>
-                    )}
+                    {project &&
+                      (s.deploySteps.length === 0 ? (
+                        <button className="btn ghost" title="Add the commands that put a new version live" onClick={() => setForm({ server: s })}>
+                          <Rocket size={14} /> Set up deploy
+                        </button>
+                      ) : (
+                        <div className={`split ${ctx?.kind === "deploy" && ctx.server.id === s.id ? "on" : ""}`}>
+                          {deploys[s.id]?.state === "running" ? (
+                            <button className="btn split-main" title="Show the deploy in progress" onClick={() => showDeploy(s.id)}>
+                              <span className="spinner" /> Deploying…
+                            </button>
+                          ) : (
+                            <button
+                              className="btn split-main"
+                              title={`Run the ${s.deploySteps.length} deploy step${s.deploySteps.length > 1 ? "s" : ""} on ${s.host}`}
+                              onClick={() => quickDeploy(s)}
+                            >
+                              <Rocket size={14} /> Deploy
+                            </button>
+                          )}
+                          <button
+                            className="btn icon split-arrow"
+                            aria-label={`More deploy actions for ${s.label}`}
+                            title="More deploy actions"
+                            aria-haspopup="menu"
+                            aria-expanded={ctx?.kind === "deploy" && ctx.server.id === s.id}
+                            onClick={(e) => openMenuAt(e, s, "deploy")}
+                          >
+                            <ChevronDown size={14} />
+                          </button>
+                        </div>
+                      ))}
                     <button className={`btn ${live ? "primary" : ""}`} onClick={() => requestConnect(s.id)}>
                       {live ? "Open" : "Connect"}
+                    </button>
+                    <button
+                      className={`btn icon ghost row-more ${ctx && !ctx.kind && ctx.server.id === s.id ? "on" : ""}`}
+                      aria-label={`More for ${s.label}`}
+                      title="Edit, colour, disconnect"
+                      aria-haspopup="menu"
+                      onClick={(e) => openMenuAt(e, s)}
+                    >
+                      <DotsIcon />
                     </button>
                   </div>
                 </div>
@@ -748,7 +949,7 @@ export default function RemotePane({
             {sortable
               ? "Drag the servers into the order you want, then choose Done. The order is only for this project."
               : project
-              ? "Bauxite connects only when you choose Connect or double-click a server. Each server's terminal, files and logs stay open until you disconnect."
+              ? "Bauxite connects only when you choose Connect, Deploy or double-click a server. Each server's terminal, files and logs stay open until you disconnect."
               : "Bauxite connects only when you choose Connect or double-click a server. Here you get a terminal and files in the home folder; deploys and logs are in each project."}
           </p>
         </div>
@@ -789,6 +990,8 @@ export default function RemotePane({
                   lineHeight={lineHeight}
                   onEdit={() => setForm({ server: s })}
                   onHostKey={onHostKey}
+                  autoStart={autoDeploy?.id === s.id ? autoDeploy : null}
+                  onAutoStarted={() => setAutoDeploy(null)}
                 />
               </div>
             )}
@@ -865,7 +1068,42 @@ export default function RemotePane({
           </div>
         </div>
       )}
+      {confirmDeploy && (
+        <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setConfirmDeploy(null)}>
+          <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="qd-title">
+            <DialogClose onClose={() => setConfirmDeploy(null)} />
+            <div className={`dialog-icon env-${confirmDeploy.server.color}`}>
+              <Rocket size={20} />
+            </div>
+            <h2 id="qd-title">Deploy to {confirmDeploy.server.label}?</h2>
+            <p className="muted">
+              Runs{" "}
+              {confirmDeploy.from === 0
+                ? `all ${confirmDeploy.server.deploySteps.length} steps`
+                : `steps ${confirmDeploy.from + 1}–${confirmDeploy.server.deploySteps.length}`}{" "}
+              on <strong>{confirmDeploy.server.host}</strong> in {confirmDeploy.server.remotePath}. The Deploy tab opens so you can follow it.
+            </p>
+            <div className="dialog-actions">
+              <button className="btn" onClick={() => setConfirmDeploy(null)}>
+                Cancel
+              </button>
+              <button
+                className="btn primary"
+                autoFocus
+                onClick={() => {
+                  const { server: s, from } = confirmDeploy;
+                  setConfirmDeploy(null);
+                  runDeploy(s.id, from);
+                }}
+              >
+                Deploy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {ctxMenu}
+      {deployMenu}
       {formModal}
     </div>
   );
@@ -889,6 +1127,35 @@ function ServerProjects({ use }: { use?: ServerUse }) {
         </span>
       ))}
     </span>
+  );
+}
+
+/** A row's latest deploy: running, done, failed or stopped. Opens the Deploy tab. */
+function DeployBadge({ info, onClick }: { info: DeployInfo; onClick: () => void }) {
+  const at = new Date(info.at).toLocaleString();
+  const [cls, body, title] =
+    info.state === "running"
+      ? ["running", <>Deploying · step {info.step + 1}{info.total ? `/${info.total}` : ""}</>, "Deploy in progress"]
+      : info.state === "ok"
+      ? ["ok", <><Check size={12} /> Deployed {ago(info.at)}</>, `Deployed ${at}`]
+      : info.state === "stopped"
+      ? ["stopped", <>Stopped at step {info.step + 1} · {ago(info.at)}</>, `Stopped ${at}`]
+      : ["failed", <>× Failed at step {info.step + 1} · {ago(info.at)}</>, `Failed ${at}`];
+  return (
+    <button type="button" className={`deploy-badge ${cls}`} title={`${title}. Open the Deploy tab.`} onClick={onClick}>
+      {info.state === "running" && <span className="spinner" />}
+      {body}
+    </button>
+  );
+}
+
+function DotsIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <circle cx="5" cy="12" r="1.7" />
+      <circle cx="12" cy="12" r="1.7" />
+      <circle cx="19" cy="12" r="1.7" />
+    </svg>
   );
 }
 

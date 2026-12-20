@@ -2270,3 +2270,49 @@ div.server-pill { cursor: pointer; user-select: none; -webkit-user-select: none;
 .ptab-new:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .ptab-new:disabled { opacity: 0.4; cursor: default; }
 /* the strip already separates the page from the top bar */
+
+/* quick deploy on a project's server rows: a split Deploy button, its menu, and the latest result */
+.split { display: inline-flex; align-items: stretch; }
+.split > .btn { border-radius: 0; }
+.split > .split-main { border-radius: 8px 0 0 8px; gap: 7px; padding-right: 12px; }
+.split > .split-main .spinner { width: 12px; height: 12px; }
+.split > .split-arrow { width: 30px; border-radius: 0 8px 8px 0; margin-left: -1px; color: var(--muted); }
+.split > .btn:hover:not(:disabled) { position: relative; z-index: 1; }
+.split.on > .split-arrow { color: var(--ink); border-color: var(--ink); position: relative; z-index: 1; background: color-mix(in srgb, var(--ink) 5%, var(--paper)); }
+.split-arrow svg { transition: transform 0.15s; }
+.split.on > .split-arrow svg { transform: rotate(180deg); }
+.row-more.on { color: var(--ink); border-color: var(--line); }
+
+.deploy-menu { width: 290px; max-height: 360px; overflow-y: auto; }
+.deploy-menu .spinner { width: 12px; height: 12px; }
+.menu-tag { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--red-text); background: var(--red-wash); padding: 1px 7px; border-radius: 999px; }
+.ctx-label { padding: 4px 10px 3px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.deploy-menu-steps { display: grid; }
+.ctx-menu .deploy-menu-step {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 9px; min-width: 0;
+  padding: 6px 10px; border-radius: 7px;
+}
+.ctx-menu .deploy-menu-step:hover, .ctx-menu .deploy-menu-step:focus-visible { background: color-mix(in srgb, var(--ink) 6%, var(--paper)); }
+.deploy-menu-n {
+  flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 10.5px; font-weight: 650; color: var(--muted); background: color-mix(in srgb, var(--ink) 7%, var(--paper));
+}
+.deploy-menu-step code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+
+.row-title:has(.deploy-badge) { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.deploy-badge {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 580; color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent);
+  transition: background 0.12s, color 0.12s;
+}
+.deploy-badge:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.deploy-badge:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.deploy-badge.ok { color: var(--green); background: color-mix(in srgb, var(--green) 11%, transparent); }
+.deploy-badge.ok:hover { background: color-mix(in srgb, var(--green) 18%, transparent); }
+.deploy-badge.failed { color: var(--red-text); background: var(--red-wash); }
+.deploy-badge.failed:hover { background: color-mix(in srgb, var(--red) 16%, transparent); }
+.deploy-badge.running { color: var(--ink); background: color-mix(in srgb, var(--amber, #d99a0b) 16%, transparent); }
+.deploy-badge .spinner { width: 10px; height: 10px; border-width: 1.5px; }
