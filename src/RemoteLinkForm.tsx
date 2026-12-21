@@ -24,7 +24,10 @@ export default function RemoteLinkForm({
 }) {
   const laravel = isLaravel(project.kind);
   const [picked, setPicked] = useState<string | null>(choices.length === 1 ? choices[0].id : null);
-  const [folder, setFolder] = useState(`/var/www/${project.name}`);
+  // A root login is usually the whole server, not one app: no folder (the home folder) by default.
+  const defaultFolder = (id: string | null) => (choices.find((c) => c.id === id)?.user === "root" ? "" : `/var/www/${project.name}`);
+  const [folder, setFolder] = useState(() => defaultFolder(picked));
+  const [folderTouched, setFolderTouched] = useState(false);
   const [steps, setSteps] = useState("");
   const [logFile, setLogFile] = useState(laravel ? "storage/logs/laravel.log" : "");
   const [query, setQuery] = useState("");
@@ -42,6 +45,12 @@ export default function RemoteLinkForm({
   }, [busy, onClose]);
 
   const server = choices.find((c) => c.id === picked);
+  const hasFolder = folder.trim() !== "";
+  const home = server?.user === "root" ? "/root" : `/home/${server?.user}`;
+  const pick = (id: string) => {
+    setPicked(id);
+    if (!folderTouched) setFolder(defaultFolder(id));
+  };
   const q = query.trim().toLowerCase();
   const shown = q
     ? choices.filter((c) =>
@@ -58,9 +67,10 @@ export default function RemoteLinkForm({
       const { projects: _p, waiting: _w, ...base } = server;
       const res = await remoteApi.save(project.path, {
         ...base,
+        // No folder: the home folder, with nothing to deploy or tail there.
         remotePath: folder.trim(),
-        deploySteps: steps.split("\n"),
-        logFile: logFile.trim(),
+        deploySteps: hasFolder ? steps.split("\n") : [],
+        logFile: hasFolder ? logFile.trim() : "",
       });
       onLinked(res.server);
     } catch (e) {
@@ -90,7 +100,7 @@ export default function RemoteLinkForm({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && shown.length === 1) setPicked(shown[0].id);
+                if (e.key === "Enter" && shown.length === 1) pick(shown[0].id);
               }}
               placeholder="Search by name, address or project"
               aria-label="Search servers"
@@ -117,7 +127,7 @@ export default function RemoteLinkForm({
               role="radio"
               aria-checked={picked === c.id}
               className={`link-choice env-${c.color} ${picked === c.id ? "on" : ""}`}
-              onClick={() => setPicked(c.id)}
+              onClick={() => pick(c.id)}
             >
               <span className="env-dot" />
               <span className="link-choice-text">
@@ -147,9 +157,27 @@ export default function RemoteLinkForm({
         {server && (
           <>
             <label>
-              {project.name}'s folder on {server.label}
-              <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/var/www/app" spellCheck={false} autoFocus />
+              <span className="rf-label-row">
+                {project.name}'s folder on {server.label}
+                <span className="hint">Optional</span>
+              </span>
+              <input
+                value={folder}
+                onChange={(e) => {
+                  setFolder(e.target.value);
+                  setFolderTouched(true);
+                }}
+                placeholder={home}
+                spellCheck={false}
+                autoFocus
+              />
+              <span className="hint">
+                {hasFolder
+                  ? "Terminals open here, and Deploy runs here."
+                  : `Empty for a whole-server login: terminals and files open in the home folder, ${home}.`}
+              </span>
             </label>
+            {hasFolder && (
             <details className="rf-more" open={steps !== ""}>
               <summary>Deploy and logs</summary>
               <label>
@@ -166,6 +194,7 @@ export default function RemoteLinkForm({
                 <input value={logFile} onChange={(e) => setLogFile(e.target.value)} placeholder="storage/logs/laravel.log" spellCheck={false} />
               </label>
             </details>
+            )}
           </>
         )}
 
@@ -176,7 +205,7 @@ export default function RemoteLinkForm({
           <button className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button className="btn primary" onClick={link} disabled={busy || !server || !folder.trim()}>
+          <button className="btn primary" onClick={link} disabled={busy || !server}>
             {busy ? (
               <>
                 <span className="spinner light" /> Adding…
