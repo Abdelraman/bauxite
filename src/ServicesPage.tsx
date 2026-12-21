@@ -27,8 +27,8 @@ const ADDABLE = [
 const DB_USER: Record<string, string> = { mariadb: "root", postgres: "postgres" };
 const DB_CONNECTION: Record<string, string> = { mariadb: "mysql", postgres: "pgsql" };
 
-const isUp = (s: Service) => s.active === "active";
-const isMoving = (s: Service) => s.active === "activating" || s.active === "deactivating" || s.active === "reloading";
+export const isUp = (s: Service) => s.active === "active";
+export const isMoving = (s: Service) => s.active === "activating" || s.active === "deactivating" || s.active === "reloading";
 
 export function stateLabel(s: Service) {
   if (s.active === "active") return "Running";
@@ -38,7 +38,7 @@ export function stateLabel(s: Service) {
   return "Stopped";
 }
 
-const uptime = (since: number | null) => {
+export const uptime = (since: number | null) => {
   if (!since) return null;
   const d = Math.max(0, Math.floor(Date.now() / 1000 - since));
   if (d < 60) return "up just now";
@@ -47,9 +47,9 @@ const uptime = (since: number | null) => {
   return `up ${Math.floor(d / 86400)} d ${Math.floor((d % 86400) / 3600)} h`;
 };
 
-const mem = (b: number | null) => (b == null ? null : b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(b / (1 << 20)))} MB`);
+export const mem = (b: number | null) => (b == null ? null : b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(b / (1 << 20)))} MB`);
 
-function ServiceIcon({ s, size = 18 }: { s: { id: string; group: ServiceGroup }; size?: number }) {
+export function ServiceIcon({ s, size = 18 }: { s: { id: string; group: ServiceGroup }; size?: number }) {
   if (s.group === "database") return <Database size={size} />;
   if (s.group === "cache") return <Bolt size={size} />;
   if (s.group === "mail") return <Mail size={size} />;
@@ -58,7 +58,7 @@ function ServiceIcon({ s, size = 18 }: { s: { id: string; group: ServiceGroup };
   return <Server size={size} />;
 }
 
-const tileClass = (id: string) => `svc-tile st-${id.startsWith("php") ? "php" : id}`;
+export const tileClass = (id: string) => `svc-tile st-${id.startsWith("php") ? "php" : id}`;
 
 export default function ServicesPage({ machine }: { machine: string }) {
   const [list, setList] = useState<Service[] | null>(null);

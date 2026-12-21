@@ -3,7 +3,7 @@ import BrandBanner from "./BrandBanner";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, Distro, Entry, errorText, Machine, OrbStatus, Settings } from "./api";
-import { Activity, Cloud, Folder, Gear, Mark, Plus, Refresh, Server, SidebarIcon, TerminalIcon, Trash } from "./icons";
+import { Activity, Cloud, Folder, Gear, Grid, Mark, Plus, Refresh, Server, SidebarIcon, TerminalIcon, Trash } from "./icons";
 import MacTerminal from "./MacTerminal";
 import ConfirmDelete from "./ConfirmDelete";
 import PasswordField, { DEFAULT_DB_PASSWORD, validPassword } from "./PasswordField";
@@ -17,18 +17,19 @@ import EnvToasts from "./EnvToasts";
 import { UpdateCard, useAppUpdate } from "./updates";
 import ServicesPage from "./ServicesPage";
 import ServersPage from "./ServersPage";
+import Dashboard from "./Dashboard";
 import { applyZoom, terminalLineHeight, terminalSize, uiZoom } from "./zoom";
 import { useTheme } from "./theme";
 import "./App.css";
 import DialogClose from "./DialogClose";
 
-type Page = "machines" | "projects" | "services" | "terminal" | "servers";
+type Page = "dashboard" | "machines" | "projects" | "services" | "terminal" | "servers";
 
 export default function App() {
   const [status, setStatus] = useState<OrbStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Always opens on Machines, the brand banner's home; Projects (and its open tabs) is one click away.
-  const [page, setPage] = useState<Page>("machines");
+  // Opens on the Dashboard once a machine runs; until then Machines shows in its place.
+  const [page, setPage] = useState<Page>("dashboard");
   // Settings shows over the current page, which stays mounted so open terminals keep running.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -176,6 +177,7 @@ export default function App() {
   // ⌘⇧P: the sidebar's pages and Settings, in sidebar order.
   const onPage = (p: Page) => !settingsOpen && page === p;
   const commands: Command[] = [
+    ...(projectsOpen ? [{ id: "dashboard", label: "Dashboard", icon: <Grid />, current: onPage("dashboard"), run: () => go("dashboard") }] : []),
     ...(ready ? [{ id: "machines", label: "Machines", icon: <Server />, current: onPage("machines"), run: () => go("machines") }] : []),
     ...(projectsOpen
       ? [{
@@ -219,11 +221,12 @@ export default function App() {
         </div>
         <nav className="nav">
           <button
-            className={ready && !settingsOpen && page === "machines" ? "on" : ""}
-            disabled={!ready && !settingsOpen}
-            onClick={() => go("machines")}
+            className={projectsOpen && !settingsOpen && page === "dashboard" ? "on" : ""}
+            disabled={!projectsOpen}
+            title={projectsOpen ? "" : "Start a machine to open the Dashboard"}
+            onClick={() => go("dashboard")}
           >
-            <Server /> Machines
+            <Grid /> Dashboard
           </button>
           <button
             className={projectsOpen && !settingsOpen && page === "projects" ? "on" : ""}
@@ -236,12 +239,13 @@ export default function App() {
           >
             <Folder /> Projects
           </button>
+          <p className="nav-group">Stack</p>
           <button
-            className={!settingsOpen && page === "terminal" ? "on" : ""}
-            title="A shell on your Mac (not inside OrbStack)"
-            onClick={() => go("terminal")}
+            className={ready && !settingsOpen && (page === "machines" || (!projectsOpen && page === "dashboard")) ? "on" : ""}
+            disabled={!ready && !settingsOpen}
+            onClick={() => go("machines")}
           >
-            <TerminalIcon /> Terminal
+            <Server /> Machines
           </button>
           <button
             className={projectsOpen && !settingsOpen && page === "services" ? "on" : ""}
@@ -250,6 +254,14 @@ export default function App() {
             onClick={() => go("services")}
           >
             <Activity /> Services
+          </button>
+          <p className="nav-group">Tools</p>
+          <button
+            className={!settingsOpen && page === "terminal" ? "on" : ""}
+            title="A shell on your Mac (not inside OrbStack)"
+            onClick={() => go("terminal")}
+          >
+            <TerminalIcon /> Terminal
           </button>
           <button
             className={!settingsOpen && page === "servers" ? "on" : ""}
@@ -326,6 +338,17 @@ export default function App() {
                   commands={commands}
                   listRequest={listRequest}
                   onShow={() => go("projects")}
+                />
+              )}
+              {projectsOpen && page === "dashboard" && activeMachine && (
+                <Dashboard
+                  machine={activeMachine}
+                  onManage={(name) => {
+                    go("machines");
+                    manage(name);
+                  }}
+                  onProjects={() => go("projects")}
+                  onServices={() => go("services")}
                 />
               )}
               {projectsOpen && page === "services" && activeMachine && <ServicesPage machine={activeMachine} />}
