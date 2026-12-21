@@ -33,6 +33,9 @@ export type RemoteServer = {
   project?: string;
 };
 
+/** Production-looking servers ask before deploying, and their terminals get a red header. */
+export const risky = (s: RemoteServer) => s.color === "red" || /prod|live/i.test(s.label);
+
 /** A server on the Servers page, with the projects that use it. */
 export type ServerUse = RemoteServer & {
   /** Paths of the projects linked to it. */

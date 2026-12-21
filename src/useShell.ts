@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Terminal } from "@xterm/xterm";
+import { ITheme, Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -65,7 +65,10 @@ export function useShell({
   io = LOCAL_IO,
   endedText = "shell ended",
   suggestFor,
+  theme = THEME,
 }: {
+  /** Colours; a change applies to the open shell. */
+  theme?: ITheme;
   /** Suggest past commands typed in this server's terminals, as faded text after the cursor (SSH shells only: local shells have zsh's own). */
   suggestFor?: string;
   io?: ShellIO;
@@ -93,6 +96,8 @@ export function useShell({
   fontRef.current = fontSize;
   const lineRef = useRef(lineHeight);
   lineRef.current = lineHeight;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const openRef = useRef(open);
   openRef.current = open;
   const ioRef = useRef(io);
@@ -113,7 +118,7 @@ export function useShell({
       allowProposedApi: true,
       macOptionIsMeta: true,
       scrollback: 5000,
-      theme: THEME,
+      theme: themeRef.current,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -227,6 +232,11 @@ export function useShell({
     if (host.current?.offsetParent !== null) fitRef.current?.fit();
     suggestRef.current?.refresh();
   }, [fontSize, lineHeight]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    if (term && term.options.theme !== theme) term.options.theme = theme;
+  }, [theme]);
 
   // Coming back to the tab: refit (it had no size while hidden) and focus.
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Terminal } from "@xterm/xterm";
+import { ITheme, Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { THEME } from "./useShell";
@@ -8,7 +8,7 @@ import { THEME } from "./useShell";
  * A read-only xterm for streamed output (deploy logs, `tail -F`): colours and \r progress bars render as in a terminal.
  * With `nowrap`, long lines are never wrapped: the terminal widens to its longest line and the host scrolls sideways.
  */
-export function useLogTerm({ active, fontSize, lineHeight, nowrap = false }: { active: boolean; fontSize: number; lineHeight: number; nowrap?: boolean }) {
+export function useLogTerm({ active, fontSize, lineHeight, nowrap = false, theme = THEME }: { active: boolean; fontSize: number; lineHeight: number; nowrap?: boolean; theme?: ITheme }) {
   const host = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -27,7 +27,7 @@ export function useLogTerm({ active, fontSize, lineHeight, nowrap = false }: { a
       cursorInactiveStyle: "none",
       convertEol: true,
       scrollback: 10000,
-      theme: { ...THEME, cursor: THEME.background },
+      theme: { ...theme, cursor: theme.background },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -119,6 +119,10 @@ export function useLogTerm({ active, fontSize, lineHeight, nowrap = false }: { a
     t.options.lineHeight = lineHeight;
     layoutRef.current();
   }, [fontSize, lineHeight]);
+
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = { ...theme, cursor: theme.background };
+  }, [theme]);
 
   useEffect(() => {
     if (active) requestAnimationFrame(() => layoutRef.current());

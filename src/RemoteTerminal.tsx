@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { errorText } from "./api";
 import { Check, Cloud, Refresh } from "./icons";
 import { REMOTE_IO, remoteApi, RemoteServer, unknownHostKey } from "./remoteApi";
+import { remoteSlab, remoteTheme } from "./remoteTheme";
 import { useShell } from "./useShell";
 
 /** An SSH shell on the server, opened in the project's folder there. No one-click commands: nothing runs on a live server by a stray click. */
@@ -28,6 +29,7 @@ export default function RemoteTerminal({
   const { host, state, error, copied, restart } = useShell({
     io: REMOTE_IO,
     suggestFor: server.id,
+    theme: remoteTheme(server),
     endedText: "disconnected",
     open: async (cols, rows) => {
       try {
@@ -53,8 +55,9 @@ export default function RemoteTerminal({
   onStateRef.current = onState;
   useEffect(() => onStateRef.current?.(state === "open"), [state]);
 
+  const slab = remoteSlab(server);
   return (
-    <div className={`console remote-console env-${server.color} ${state}`}>
+    <div className={`console ${slab.className} ${state}`} style={slab.style}>
       <div className="console-head">
         <span className="console-state">
           <span className="console-dot" />
@@ -79,6 +82,7 @@ export default function RemoteTerminal({
             </>
           )}
         </span>
+        <span className="console-env">{server.label}</span>
         {state === "ended" && (
           <button className="cbtn" onClick={restart}>
             <Refresh size={14} /> Reconnect

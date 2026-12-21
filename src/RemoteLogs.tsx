@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorText } from "./api";
 import { Logs, Pencil, Play, Stop, Trash } from "./icons";
 import { remoteApi, RemoteServer, TailEnd, TailOutput, unknownHostKey } from "./remoteApi";
+import { remoteSlab, remoteTheme } from "./remoteTheme";
 import { useLogTerm } from "./useLogTerm";
 
 type Props = {
@@ -43,7 +44,8 @@ function LogFollower({
 }: Props) {
   const [following, setFollowing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true });
+  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true, theme: remoteTheme(server) });
+  const slab = remoteSlab(server);
   const file = server.logFile;
   const fullPath = !file ? "" : file.startsWith("/") || file.startsWith("~") ? file : `${server.remotePath.replace(/\/$/, "")}/${file}`;
 
@@ -95,7 +97,7 @@ function LogFollower({
   }, [active, file, server.id]);
 
   return (
-    <div className={`console log-console remote-console env-${server.color} ${following ? "open" : "ended"}`}>
+    <div className={`console log-console ${slab.className} ${following ? "open" : "ended"}`} style={slab.style}>
       <div className="console-head">
         <span className="console-state">
           <span className="console-dot" />
@@ -103,6 +105,7 @@ function LogFollower({
           <span className="console-path" title={fullPath}>{fullPath}</span>
         </span>
         <span className="spacer" />
+        <span className="console-env">{server.label}</span>
         <button className="cbtn" onClick={() => log.clear()} title="Clear">
           <Trash size={14} /> Clear
         </button>

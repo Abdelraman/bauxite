@@ -3,12 +3,12 @@ import { errorText, Project } from "./api";
 import { Check, ChevronDown, ChevronLeft, Cloud, Folder, Key, Logs, Pencil, Plus, Restart, Rocket, Search, TerminalIcon } from "./icons";
 import { listen } from "@tauri-apps/api/event";
 import RemoteLinkForm from "./RemoteLinkForm";
-import RemoteDeploy, { risky } from "./RemoteDeploy";
+import RemoteDeploy from "./RemoteDeploy";
 import RemoteFiles from "./RemoteFiles";
 import RemoteLogs from "./RemoteLogs";
 import RemoteServerForm from "./RemoteServerForm";
 import RemoteTerminal from "./RemoteTerminal";
-import { DeployEvent, osShort, REMOTE_COLORS, RemoteColor, remoteApi, RemoteServer, ServerUse } from "./remoteApi";
+import { DeployEvent, osShort, REMOTE_COLORS, RemoteColor, remoteApi, RemoteServer, risky, ServerUse } from "./remoteApi";
 import DialogClose from "./DialogClose";
 import { loadTab, saveTab } from "./lastTab";
 

@@ -2,13 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { errorText } from "./api";
 import { Check, Pencil, Restart, Rocket, Stop } from "./icons";
-import { DeployEvent, remoteApi, RemoteServer, StepState, unknownHostKey } from "./remoteApi";
+import { DeployEvent, remoteApi, RemoteServer, risky, StepState, unknownHostKey } from "./remoteApi";
 import RemoteGitAccess from "./RemoteGitAccess";
+import { remoteSlab, remoteTheme } from "./remoteTheme";
 import { useLogTerm } from "./useLogTerm";
 import DialogClose from "./DialogClose";
-
-/** Production-looking servers ask before deploying. */
-export const risky = (s: RemoteServer) => s.color === "red" || /prod|live/i.test(s.label);
 
 type Props = {
   /** The project (its path), or { path: "" } on the Servers page. */
@@ -61,7 +59,8 @@ function DeployRunner({
   const [confirm, setConfirm] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true });
+  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true, theme: remoteTheme(server) });
+  const slab = remoteSlab(server);
 
   // Resolves once the output listener is in place, so an auto-started deploy loses none of it.
   const listening = useRef<Promise<unknown>>(Promise.resolve());
@@ -183,12 +182,14 @@ function DeployRunner({
         {steps.some((c) => /\bgit\b/.test(c)) && <RemoteGitAccess project={project} server={server} onHostKey={onHostKey} />}
       </aside>
 
-      <div className="console log-console">
+      <div className={`console log-console ${slab.className}`} style={slab.style}>
         <div className="console-head">
           <span className="console-state">
             <span className={`console-dot ${running ? "live" : ""}`} />
             {running ? <>Deploying to {server.host}…</> : result ? <>Last deploy output</> : <>Output appears here when you deploy</>}
           </span>
+          <span className="spacer" />
+          <span className="console-env">{server.label}</span>
         </div>
         <div className="term" ref={log.host} />
       </div>
