@@ -19,6 +19,7 @@ import ServicesPage from "./ServicesPage";
 import ServersPage from "./ServersPage";
 import Dashboard from "./Dashboard";
 import { applyZoom, terminalLineHeight, terminalSize, uiZoom } from "./zoom";
+import { RemoteColors } from "./remoteTheme";
 import { useTheme } from "./theme";
 import "./App.css";
 import DialogClose from "./DialogClose";
@@ -49,7 +50,7 @@ export default function App() {
 
   useEffect(() => {
     refresh();
-    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, theme: "system" }));
+    api.settings().then(setSettings).catch(() => setSettings({ projectsDir: null, machine: null, favorites: {}, uiFontSize: null, terminalFontSize: null, terminalLineHeight: null, autoServices: true, disabledServices: {}, enabledServices: {}, autoConfigCache: true, autoUpdate: true, sitesEnabled: false, remoteColors: true, theme: "system" }));
   }, [refresh]);
 
   // While OrbStack is missing, keep checking so the screen moves on once it's installed.
@@ -198,6 +199,7 @@ export default function App() {
   const side = useSidebar();
 
   return (
+    <RemoteColors.Provider value={settings?.remoteColors ?? true}>
     <div className={`shell ${side.collapsed ? "side-collapsed" : ""} ${side.peek ? "side-peek" : ""}`}>
       {side.collapsed && <div className="side-hotzone" onMouseEnter={side.show} aria-hidden="true" />}
       <aside
@@ -387,6 +389,7 @@ export default function App() {
         />
       )}
     </div>
+    </RemoteColors.Provider>
   );
 }
 

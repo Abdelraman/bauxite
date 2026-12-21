@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { errorText } from "./api";
 import { Logs, Pencil, Play, Stop, Trash } from "./icons";
 import { remoteApi, RemoteServer, TailEnd, TailOutput, unknownHostKey } from "./remoteApi";
-import { remoteSlab, remoteTheme } from "./remoteTheme";
+import { useRemoteLook } from "./remoteTheme";
 import { useLogTerm } from "./useLogTerm";
 
 type Props = {
@@ -44,8 +44,8 @@ function LogFollower({
 }: Props) {
   const [following, setFollowing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true, theme: remoteTheme(server) });
-  const slab = remoteSlab(server);
+  const { theme, slab } = useRemoteLook(server);
+  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true, theme });
   const file = server.logFile;
   const fullPath = !file ? "" : file.startsWith("/") || file.startsWith("~") ? file : `${server.remotePath.replace(/\/$/, "")}/${file}`;
 

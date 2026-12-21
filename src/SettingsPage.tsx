@@ -92,6 +92,17 @@ export default function SettingsPage({
     }
   };
 
+  const setRemoteColors = async (on: boolean) => {
+    onSettings({ ...settings, remoteColors: on });
+    try {
+      onSettings(await api.setRemoteColors(on));
+      flashSaved();
+    } catch (e) {
+      onSettings({ ...settings, remoteColors: !on });
+      setError(`Couldn't save: ${errorText(e)}`);
+    }
+  };
+
   const setTheme = async (theme: Theme) => {
     const before = settings.theme;
     if (theme === before) return;
@@ -234,6 +245,24 @@ export default function SettingsPage({
           {"  "}2026_12_17_000000_create_sites_table <span className="tp-dim">........</span> <span className="tp-green">12ms DONE</span>{"\n"}
           <span className="tp-dim">~/www/bauxite</span> <span className="tp-red">❯</span> <span className="tp-cursor" />
         </pre>
+        <div className="setting setting-split">
+          <div className="setting-text">
+            <div className="setting-name">Color remote terminals</div>
+            <p className="setting-sub">
+              A server's terminal, logs and deploy output take the server's color, with a red header on production, so you
+              can tell them from local ones. When off, they look like your local terminal.
+            </p>
+          </div>
+          <label className="switch big">
+            <input
+              type="checkbox"
+              aria-label="Color remote terminals"
+              checked={settings.remoteColors}
+              onChange={(e) => setRemoteColors(e.target.checked)}
+            />
+            <span className="switch-track" aria-hidden />
+          </label>
+        </div>
       </div>
 
       <UpdatesSettings status={update} settings={settings} onAutoUpdate={setAutoUpdate} />

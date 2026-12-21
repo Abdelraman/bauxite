@@ -109,7 +109,7 @@ let mailEnv = { hasEnv: true, mailer: "log", host: "127.0.0.1", port: "2525", us
 
 /** Auto-start leaves these alone unless turned on per project. */
 const OPT_IN = ["reverb", "queue", "scheduler", "pulse", "vite", "octane"];
-let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: { laravel: ["php artisan migrate:fresh --seed", "npm run dev"], "laravel-rust": ["cargo run"] } as Record<string, string[]>, uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, enabledServices: { "/Users/you/www/dine": ["vite"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites"), theme: (q.get("theme") ?? "system") as "system" | "light" | "dark" };
+let settings = { projectsDir: "/Users/you/www", machine: "ubuntu", favorites: { laravel: ["php artisan migrate:fresh --seed", "npm run dev"], "laravel-rust": ["cargo run"] } as Record<string, string[]>, uiFontSize: null as number | null, terminalFontSize: null as number | null, terminalLineHeight: null as number | null, autoServices: !q.has("autooff"), disabledServices: { "/Users/you/www/dine": ["pulse"] } as Record<string, string[]>, enabledServices: { "/Users/you/www/dine": ["vite"] } as Record<string, string[]>, autoConfigCache: !q.has("cacheoff"), autoUpdate: !q.has("updateoff"), sitesEnabled: q.has("sites"), remoteColors: !q.has("remoteplain"), theme: (q.get("theme") ?? "system") as "system" | "light" | "dark" };
 
 // Auto-start: dine was opened a few minutes ago, so its services run.
 const AUTO: [string, string, string][] = [
@@ -526,6 +526,7 @@ export function installMocks() {
         }
         case "autostart_forget": delete autoWorkers[autoKey(args.path, args.kind)]; return null;
         case "settings_set_auto_services": return (settings = { ...settings, autoServices: args.on });
+        case "settings_set_remote_colors": return (settings = { ...settings, remoteColors: args.on });
         case "settings_set_theme": return (settings = { ...settings, theme: args.theme });
         case "settings_set_auto_update": return (settings = { ...settings, autoUpdate: args.on });
         case "update_status": return update;

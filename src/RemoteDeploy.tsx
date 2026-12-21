@@ -4,7 +4,7 @@ import { errorText } from "./api";
 import { Check, Pencil, Restart, Rocket, Stop } from "./icons";
 import { DeployEvent, remoteApi, RemoteServer, risky, StepState, unknownHostKey } from "./remoteApi";
 import RemoteGitAccess from "./RemoteGitAccess";
-import { remoteSlab, remoteTheme } from "./remoteTheme";
+import { useRemoteLook } from "./remoteTheme";
 import { useLogTerm } from "./useLogTerm";
 import DialogClose from "./DialogClose";
 
@@ -59,8 +59,8 @@ function DeployRunner({
   const [confirm, setConfirm] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true, theme: remoteTheme(server) });
-  const slab = remoteSlab(server);
+  const { theme, slab } = useRemoteLook(server);
+  const log = useLogTerm({ active, fontSize, lineHeight, nowrap: true, theme });
 
   // Resolves once the output listener is in place, so an auto-started deploy loses none of it.
   const listening = useRef<Promise<unknown>>(Promise.resolve());

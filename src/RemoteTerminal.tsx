@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { errorText } from "./api";
 import { Check, Cloud, Refresh } from "./icons";
 import { REMOTE_IO, remoteApi, RemoteServer, unknownHostKey } from "./remoteApi";
-import { remoteSlab, remoteTheme } from "./remoteTheme";
+import { useRemoteLook } from "./remoteTheme";
 import { useShell } from "./useShell";
 
 /** An SSH shell on the server, opened in the project's folder there. No one-click commands: nothing runs on a live server by a stray click. */
@@ -25,11 +25,12 @@ export default function RemoteTerminal({
   onHostKey: (fingerprint: string, algorithm: string, retry: () => void) => void;
   onState?: (open: boolean) => void;
 }) {
+  const { theme, slab } = useRemoteLook(server);
   const restartRef = useRef<() => void>(() => {});
   const { host, state, error, copied, restart } = useShell({
     io: REMOTE_IO,
     suggestFor: server.id,
-    theme: remoteTheme(server),
+    theme,
     endedText: "disconnected",
     open: async (cols, rows) => {
       try {
@@ -55,7 +56,6 @@ export default function RemoteTerminal({
   onStateRef.current = onState;
   useEffect(() => onStateRef.current?.(state === "open"), [state]);
 
-  const slab = remoteSlab(server);
   return (
     <div className={`console ${slab.className} ${state}`} style={slab.style}>
       <div className="console-head">

@@ -37,6 +37,9 @@ pub struct Settings {
     /// Download new Bauxite versions in the background, ready to install on restart.
     #[serde(default = "yes")]
     pub auto_update: bool,
+    /// Servers' terminals wear the server's colour, so they're never mistaken for local ones.
+    #[serde(default = "yes")]
+    pub remote_colors: bool,
     /// Colours: `system` (follow macOS), `light` or `dark`.
     #[serde(default = "system")]
     pub theme: String,
@@ -73,6 +76,7 @@ impl Default for Settings {
             auto_config_cache: true,
             sites_enabled: false,
             auto_update: true,
+            remote_colors: true,
             theme: system(),
         }
     }
@@ -195,6 +199,7 @@ mod tests {
             auto_config_cache: false,
             sites_enabled: true,
             auto_update: false,
+            remote_colors: false,
             theme: "dark".into(),
         };
         save(&dir, &s).unwrap();
@@ -209,6 +214,7 @@ mod tests {
         assert!(Settings::default().auto_services);
         assert!(s.auto_config_cache && Settings::default().auto_config_cache);
         assert!(s.auto_update && Settings::default().auto_update);
+        assert!(s.remote_colors && Settings::default().remote_colors);
     }
 
     #[test]

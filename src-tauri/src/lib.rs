@@ -1340,6 +1340,15 @@ fn settings_set_auto_update(app: AppHandle, on: bool) -> Result<Settings, String
 }
 
 #[tauri::command]
+fn settings_set_remote_colors(app: AppHandle, on: bool) -> Result<Settings, String> {
+    let dir = config_dir(&app)?;
+    let mut s = settings::load(&dir);
+    s.remote_colors = on;
+    settings::save(&dir, &s)?;
+    Ok(s)
+}
+
+#[tauri::command]
 fn settings_set_theme(app: AppHandle, theme: String) -> Result<Settings, String> {
     let dir = config_dir(&app)?;
     let mut s = settings::load(&dir);
@@ -1528,6 +1537,7 @@ pub fn run() {
             settings_set_service_disabled,
             settings_set_auto_config_cache,
             settings_set_auto_update,
+            settings_set_remote_colors,
             settings_set_theme,
             update_status,
             update_check,

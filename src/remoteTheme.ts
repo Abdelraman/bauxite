@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { createContext, type CSSProperties, useContext } from "react";
 import type { ITheme } from "@xterm/xterm";
 import { RemoteColor, RemoteServer, risky } from "./remoteApi";
 import { THEME } from "./useShell";
@@ -46,13 +46,13 @@ const themeFor = (c: RemoteColor): ITheme => {
 // One object per colour, so a render doesn't hand xterm a "new" theme.
 const themes = Object.fromEntries((Object.keys(TINT) as RemoteColor[]).map((c) => [c, themeFor(c)])) as Record<RemoteColor, ITheme>;
 
-export const remoteTheme = (s: RemoteServer) => themes[s.color] ?? themes.gray;
+const remoteTheme = (s: RemoteServer) => themes[s.color] ?? themes.gray;
 
 /** Class and colours for the slab around a server's terminal, matching `remoteTheme`. Production gets a solid red header. */
-export const remoteSlab = (s: RemoteServer): { className: string; style: CSSProperties } => {
+const remoteSlab = (s: RemoteServer): { className: string; style: CSSProperties } => {
   const { color, bg, head } = TINT[s.color] ?? TINT.gray;
   return {
-    className: `remote-console env-${s.color} ${risky(s) ? "production" : ""}`,
+    className: `remote-console tinted env-${s.color} ${risky(s) ? "production" : ""}`,
     style: {
       "--c-bg": mix(THEME.background, color, bg),
       "--c-head": mix(THEME.background, color, head),
@@ -61,3 +61,13 @@ export const remoteSlab = (s: RemoteServer): { className: string; style: CSSProp
     } as CSSProperties,
   };
 };
+
+/** The "Color remote terminals" setting. */
+export const RemoteColors = createContext(true);
+
+/** How a server's terminal looks: its own colours, or the local look with a thin stripe when the setting is off. */
+export function useRemoteLook(s: RemoteServer): { theme: ITheme; slab: { className: string; style?: CSSProperties } } {
+  return useContext(RemoteColors)
+    ? { theme: remoteTheme(s), slab: remoteSlab(s) }
+    : { theme: THEME, slab: { className: `remote-console env-${s.color}` } };
+}

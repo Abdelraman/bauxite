@@ -1154,7 +1154,7 @@ button.url:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .at-vite { --c: #646cff; }
 
 /* An on/off switch with a small label after it. */
-.switch { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; flex-shrink: 0; font-size: 12px; color: var(--muted); user-select: none; }
+.switch { position: relative; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; flex-shrink: 0; font-size: 12px; color: var(--muted); user-select: none; }
 .switch input { position: absolute; opacity: 0; width: 1px; min-width: 0; height: 1px; pointer-events: none; }
 .switch-track {
   position: relative; width: 30px; height: 18px; border-radius: 999px; background: var(--line-strong);
@@ -1615,27 +1615,28 @@ button.run-chip.stopping { cursor: default; opacity: 0.5; animation: chip-fade 1
 .remote-panel.panel-terminal > .console > .term { flex: 1; min-height: 0; }
 
 /* the environment stripe along the top of whatever acts on the server */
-.files::before {
+.remote-console:not(.tinted)::before, .files::before {
   content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: 3px; z-index: 2;
   border-radius: 0 0 3px 3px; background: var(--env);
 }
-/* a server's slab is tinted with its colour (remoteTheme.ts sets --c-*); production's header is solid red */
-.remote-console { --c-dim: #bbb8b0; }
-.remote-console > .console-head { background: var(--c-head); border-radius: 16px 16px 0 0; }
-.remote-console .cbtn:hover { background: var(--c-hover); }
-.remote-console .cbtn:focus-visible { outline-color: #fff; }
+/* a server's slab is tinted with its colour (remoteTheme.ts sets --c-*), unless turned off in Settings;
+   production's header is solid red */
+.remote-console.tinted { --c-dim: #bbb8b0; }
+.remote-console.tinted > .console-head { background: var(--c-head); border-radius: 16px 16px 0 0; }
+.remote-console.tinted .cbtn:hover { background: var(--c-hover); }
+.remote-console.tinted .cbtn:focus-visible { outline-color: #fff; }
 .console-env {
   flex-shrink: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 4px 10px; border-radius: 7px; font-size: 12px; font-weight: 650; color: #fff; background: var(--c-raise);
 }
 .console-env:last-child { margin-right: 4px; }
-.remote-console.production > .console-head { --c-dim: #ffe3df; --c-ink: #fff; --c-raise: #a8180f; --c-hover: #8f130b; background: #c91f14; }
-.remote-console.production .console-env { background: #fff; color: #b3170d; }
-.remote-console.production .console-machine svg { color: #fff; }
-.remote-console.production .console-dot { background: rgba(255, 255, 255, 0.45); }
-.remote-console.production.open .console-dot, .remote-console.production .console-dot.live { background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25); }
-.remote-console.production.starting .console-dot { background: #ffd27a; }
-.remote-console.production.ended .console-dot { background: transparent; box-shadow: 0 0 0 1.5px #fff inset; }
+.remote-console.tinted.production > .console-head { --c-dim: #ffe3df; --c-ink: #fff; --c-raise: #a8180f; --c-hover: #8f130b; background: #c91f14; }
+.remote-console.tinted.production .console-env { background: #fff; color: #b3170d; }
+.remote-console.tinted.production .console-machine svg { color: #fff; }
+.remote-console.tinted.production .console-dot { background: rgba(255, 255, 255, 0.45); }
+.remote-console.tinted.production.open .console-dot, .remote-console.tinted.production .console-dot.live { background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25); }
+.remote-console.tinted.production.starting .console-dot { background: #ffd27a; }
+.remote-console.tinted.production.ended .console-dot { background: transparent; box-shadow: 0 0 0 1.5px #fff inset; }
 .console-dot.live { position: static; background: #3ccf7f; box-shadow: 0 0 0 3px rgba(60, 207, 127, 0.16); }
 
 /* files */
