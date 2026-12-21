@@ -149,15 +149,17 @@ impl RemoteServer {
     }
 }
 
-/// Deploy steps for a Laravel app. With Octane the workers keep the old code in
-/// memory, so they're reloaded last.
-pub fn laravel_steps(octane: bool) -> Vec<String> {
+/// Deploy steps for a Laravel app. Horizon is terminated instead of
+/// `queue:restart` so its master process (and `config/horizon.php`) is reloaded
+/// too; Supervisor starts it again. With Octane the workers keep the old code
+/// in memory, so they're reloaded last.
+pub fn laravel_steps(octane: bool, horizon: bool) -> Vec<String> {
     let mut steps: Vec<String> = [
         "git pull --ff-only",
         "composer install --no-dev --optimize-autoloader --no-interaction",
         "php artisan migrate --force",
         "php artisan optimize",
-        "php artisan queue:restart",
+        if horizon { "php artisan horizon:terminate" } else { "php artisan queue:restart" },
     ]
     .map(String::from)
     .to_vec();
@@ -492,6 +494,16 @@ pub fn shq(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn horizon_is_terminated_instead_of_queue_restart() {
+        let plain = laravel_steps(false, false);
+        assert_eq!(plain.last().unwrap(), "php artisan queue:restart");
+        let horizon = laravel_steps(true, true);
+        assert!(horizon.contains(&"php artisan horizon:terminate".to_string()));
+        assert!(!horizon.contains(&"php artisan queue:restart".to_string()));
+        assert_eq!(horizon.last().unwrap(), "php artisan octane:reload");
+    }
 
     #[test]
     fn checks_pasted_keys() {

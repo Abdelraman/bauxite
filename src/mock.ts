@@ -46,7 +46,7 @@ const projects = [
   ["places", "laravel", true], ["portal", "laravel", true], ["provider", "laravel", true], ["rating", "php", false],
   ["self_booking", "node", true], ["tic", "laravel", true], ["vuex", "node", true], ["bilkilo-uiux", "static", false],
 ].map(([name, kind, pkg]) => ({
-  name, kind, hasPackageJson: pkg, hasReverb: ["dine", "asc", "bah", "awards"].includes(name as string), hasOctane: ["dine", "bil", "bah", "insta"].includes(name as string), devScript: pkg ? "vite" : null, path: `/Users/you/www/${name}`,
+  name, kind, hasPackageJson: pkg, hasReverb: ["dine", "asc", "bah", "awards"].includes(name as string), hasOctane: ["dine", "bil", "bah", "insta"].includes(name as string), hasHorizon: ["dine", "bil"].includes(name as string), devScript: pkg ? "vite" : null, path: `/Users/you/www/${name}`,
   host: /^[a-z0-9][a-z0-9_-]*$/.test(name as string) ? `${(name as string).replace(/_/g, "-")}.test` : null,
 }));
 
@@ -319,7 +319,7 @@ export function installMocks() {
         case "remote_all_servers": return remoteServers.map((x) => ({ ...x, projects: ["/Users/you/www/dine"], waiting: [] }));
         case "remote_has_secret": return true;
         case "remote_ssh_config_hosts": return [{ alias: "shop-prod", host: "203.0.113.24", user: "forge", port: null, identityFile: "~/.ssh/forge" }];
-        case "remote_default_steps": return ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", "php artisan queue:restart", ...(args.octane ? ["php artisan octane:reload"] : [])];
+        case "remote_default_steps": return ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", args.horizon ? "php artisan horizon:terminate" : "php artisan queue:restart", ...(args.octane ? ["php artisan octane:reload"] : [])];
         case "remote_save": {
           const srv = { ...args.server, id: args.server.id || `srv-${Date.now()}`, deploySteps: args.server.deploySteps.filter((x: string) => x.trim()) };
           remoteServers = remoteServers.some((x) => x.id === srv.id) ? remoteServers.map((x) => (x.id === srv.id ? srv : x)) : [...remoteServers, srv];

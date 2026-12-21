@@ -280,6 +280,8 @@ export type Project = {
   hasReverb: boolean;
   /** composer.json requires laravel/octane. */
   hasOctane: boolean;
+  /** Queues run with Horizon (laravel/horizon and QUEUE_CONNECTION=redis). */
+  hasHorizon: boolean;
   /** package.json's dev script (`vite`…), when there is one. */
   devScript: string | null;
   host: string | null;

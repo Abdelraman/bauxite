@@ -94,6 +94,17 @@ fn file_has(dir: &Path, file: &str, needle: &str) -> bool {
     fs::read_to_string(dir.join(file)).is_ok_and(|t| t.contains(needle))
 }
 
+/// Whether the project runs its queues with Horizon: `laravel/horizon` is
+/// required and `QUEUE_CONNECTION=redis`, the same rule auto-start uses.
+pub fn uses_horizon(dir: &Path) -> bool {
+    if !projects::composer_packages(dir).iter().any(|p| p == "laravel/horizon") {
+        return false;
+    }
+    let env = fs::read_to_string(dir.join(".env")).map(|t| reverb::parse_env(&t)).unwrap_or_default();
+    let queue = env.get("QUEUE_CONNECTION").or_else(|| env.get("QUEUE_DRIVER")).map(|v| v.trim());
+    queue == Some("redis")
+}
+
 /// What a Laravel project runs besides the web server, from `composer.json`,
 /// `.env`, its schedule and `package.json`.
 pub fn detect(dir: &Path) -> Vec<Detected> {
@@ -711,6 +722,7 @@ mod tests {
             ],
         );
         assert_eq!(kinds(&d), [Kind::Reverb, Kind::Horizon, Kind::Scheduler, Kind::Pulse, Kind::Vite, Kind::Octane]);
+        assert!(uses_horizon(&d));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -727,6 +739,7 @@ mod tests {
         );
         // Reverb installed but not the broadcaster; Horizon needs redis.
         assert_eq!(kinds(&d), [Kind::Queue, Kind::Scheduler]);
+        assert!(!uses_horizon(&d), "Horizon installed but the queue isn't redis");
         fs::write(d.join(".env"), "QUEUE_CONNECTION=sync\n").unwrap();
         assert_eq!(kinds(&d), [Kind::Scheduler]);
         fs::remove_dir_all(&d).unwrap();

@@ -29,6 +29,8 @@ pub struct Project {
     pub has_reverb: bool,
     /// `composer.json` requires `laravel/octane`.
     pub has_octane: bool,
+    /// Queues run with Horizon (`laravel/horizon` and `QUEUE_CONNECTION=redis`).
+    pub has_horizon: bool,
     /// The `dev` script in `package.json` (`vite`…), when there is one.
     pub dev_script: Option<String>,
     /// `<host>.test`, or None when the folder name can't be a hostname.
@@ -109,6 +111,7 @@ pub fn scan(root: &Path) -> Result<Vec<Project>, String> {
                 has_package_json: path.join("package.json").exists(),
                 has_reverb: has_reverb(&path),
                 has_octane: crate::octane::has_octane(&path),
+                has_horizon: crate::autostart::uses_horizon(&path),
                 dev_script: dev_script(&path),
                 path: path.display().to_string(),
                 name,
