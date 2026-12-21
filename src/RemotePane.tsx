@@ -20,6 +20,9 @@ const SUBS: { id: Sub; label: string; icon: typeof TerminalIcon }[] = [
   { id: "logs", label: "Logs", icon: Logs },
 ];
 
+/** No folder on the server: a whole-server login, with no deploy or logs. */
+const wholeServer = (s: RemoteServer) => s.remotePath === "~";
+
 type HostKeyAsk = { server: RemoteServer; fingerprint: string; algorithm: string; retry: () => void };
 
 // The sub-tab last used in each project ("" for the Servers page), so opening a server lands there again.
@@ -149,6 +152,9 @@ export default function RemotePane({
   const unlinked = all.filter((u) => !servers?.some((s) => s.id === u.id));
 
   const server = servers?.find((s) => s.id === current) ?? null;
+  // A whole-server link has only a terminal and files; the remembered tab may be one it doesn't have.
+  const tabs = server && wholeServer(server) ? subs.filter((t) => t.id === "terminal" || t.id === "files") : subs;
+  const view: Sub = tabs.some((t) => t.id === sub) ? sub : "terminal";
 
   // Follows every deploy in this project (whichever way it started) for the rows' status.
   const listedRef = useRef<RemoteServer[]>([]);
@@ -187,9 +193,9 @@ export default function RemotePane({
 
   useEffect(() => {
     if (!server) return;
-    saveSub(path, sub);
-    setSeen((s) => (s[server.id]?.includes(sub) ? s : { ...s, [server.id]: [...(s[server.id] ?? []), sub] }));
-  }, [server?.id, sub]);
+    if (view === sub) saveSub(path, sub);
+    setSeen((s) => (s[server.id]?.includes(view) ? s : { ...s, [server.id]: [...(s[server.id] ?? []), view] }));
+  }, [server?.id, view]);
 
   const connect = (id: string) => {
     setMenu(false);
@@ -738,8 +744,8 @@ export default function RemotePane({
         </div>
         <span className="spacer" />
         <div className="seg small" role="tablist">
-          {subs.map((t) => (
-            <button key={t.id} role="tab" aria-selected={sub === t.id} className={sub === t.id ? "on" : ""} onClick={() => setSub(t.id)}>
+          {tabs.map((t) => (
+            <button key={t.id} role="tab" aria-selected={view === t.id} className={view === t.id ? "on" : ""} onClick={() => setSub(t.id)}>
               <t.icon size={14} /> {t.label}
             </button>
           ))}
@@ -899,6 +905,7 @@ export default function RemotePane({
                   </div>
                   <div className="actions">
                     {project &&
+                      !wholeServer(s) &&
                       (s.deploySteps.length === 0 ? (
                         <button className="btn ghost" title="Add the commands that put a new version live" onClick={() => setForm({ server: s })}>
                           <Rocket size={14} /> Set up deploy
@@ -960,7 +967,7 @@ export default function RemotePane({
       {servers.map((s) => {
         const opened = seen[s.id] ?? [];
         const here = s.id === server?.id;
-        const shown = (t: Sub) => here && sub === t;
+        const shown = (t: Sub) => here && view === t;
         const onHostKey = askHostKey(s);
         return (
           <div key={s.id} className="remote-body" hidden={!here}>

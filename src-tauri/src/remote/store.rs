@@ -111,8 +111,9 @@ pub fn view(s: &Server, link: Option<&Link>, project: &str) -> RemoteServer {
         key_saved: s.key_saved,
         os: s.os.clone(),
         remote_path: link.map(|l| l.remote_path.clone()).unwrap_or_else(|| "~".into()),
-        deploy_steps: link.map(|l| l.deploy_steps.clone()).unwrap_or_default(),
-        log_file: link.map(|l| l.log_file.clone()).unwrap_or_default(),
+        // A link with no folder is a whole-server login: nothing to deploy or tail (older saves may still list steps).
+        deploy_steps: link.filter(|l| l.remote_path != "~").map(|l| l.deploy_steps.clone()).unwrap_or_default(),
+        log_file: link.filter(|l| l.remote_path != "~").map(|l| l.log_file.clone()).unwrap_or_default(),
         project: project.to_string(),
     }
 }

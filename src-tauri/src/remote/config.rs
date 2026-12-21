@@ -228,6 +228,11 @@ pub fn clean(mut s: RemoteServer) -> Result<RemoteServer, String> {
         return Err("Keep up to 30 deploy steps".into());
     }
     s.deploy_steps = steps;
+    // No folder: a whole-server login, with nothing to deploy or tail.
+    if s.remote_path == "~" {
+        s.deploy_steps.clear();
+        s.log_file.clear();
+    }
     Ok(s)
 }
 
@@ -577,6 +582,8 @@ mod tests {
         assert_eq!(s.address(), "forge@example.com");
         assert!(clean(RemoteServer { host: "a b".into(), ..server() }).is_err());
         assert!(clean(RemoteServer { remote_path: "www".into(), ..server() }).is_err());
+        let whole = clean(RemoteServer { remote_path: " ".into(), ..server() }).unwrap();
+        assert_eq!((whole.remote_path.as_str(), whole.deploy_steps.len(), whole.log_file.as_str()), ("~", 0, ""));
         assert!(clean(RemoteServer { auth: Auth::Key, ..server() }).is_err());
         assert!(clean(RemoteServer { deploy_steps: vec!["a\nb".into()], ..server() }).is_err());
         assert_eq!(clean(RemoteServer { remote_path: "".into(), ..server() }).unwrap().remote_path, "~");

@@ -108,6 +108,11 @@ export default function RemoteServerForm({
     if (typeof picked === "string") setKeyInput(picked);
   };
 
+  // "~" is how a saved link with no folder comes back; show it as empty.
+  const folder = s.remotePath === "~" ? "" : s.remotePath;
+  const hasFolder = folder.trim() !== "";
+  const home = s.user.trim() === "root" ? "/root" : `/home/${s.user.trim() || "user"}`;
+
   const keyTrim = keyInput.trim();
   const keyPasted = /-----BEGIN|^(ssh-|ecdsa-)/.test(keyTrim);
   const keyLooksPublic = /^(ssh-|ecdsa-)|PUBLIC KEY/.test(keyTrim);
@@ -135,7 +140,8 @@ export default function RemoteServerForm({
         s.auth !== "key" ? {} : keyPasted ? { keyPath: null } : keyTrim ? { keyPath: keyTrim, keySaved: false } : { keyPath: null };
       const res = await remoteApi.save(
         path,
-        { ...s, ...keyFields, deploySteps: steps.split("\n") },
+        // No folder: a whole-server login, with nothing to deploy or tail.
+        { ...s, ...keyFields, deploySteps: hasFolder ? steps.split("\n") : [], logFile: hasFolder ? s.logFile : "" },
         secret || undefined,
         s.auth === "key" && keyPasted ? keyTrim : undefined,
       );
@@ -333,10 +339,19 @@ export default function RemoteServerForm({
         {project && (
           <>
         <label>
-          Project folder on the server
-          <input value={s.remotePath} onChange={(e) => set("remotePath", e.target.value)} placeholder="/var/www/app" spellCheck={false} />
+          <span className="rf-label-row">
+            Project folder on the server
+            <span className="hint">Optional</span>
+          </span>
+          <input value={folder} onChange={(e) => set("remotePath", e.target.value)} placeholder={home} spellCheck={false} />
+          <span className="hint">
+            {hasFolder
+              ? "Terminals open here, and Deploy runs here."
+              : `Empty for a whole-server login: terminals and files open in the home folder, ${home}.`}
+          </span>
         </label>
 
+        {hasFolder && (
         <details className="rf-more" open={!editing && steps !== ""}>
           <summary>Deploy and logs</summary>
           <label>
@@ -353,6 +368,7 @@ export default function RemoteServerForm({
             <input value={s.logFile} onChange={(e) => set("logFile", e.target.value)} placeholder="storage/logs/laravel.log" spellCheck={false} />
           </label>
         </details>
+        )}
           </>
         )}
 
