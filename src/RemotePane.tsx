@@ -289,13 +289,15 @@ export default function RemotePane({
     window.addEventListener("keydown", onKey);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
-    document.addEventListener("scroll", close, true);
+    // Scrolling inside the menu itself (its step list) keeps it open.
+    const onScroll = (e: Event) => !ctxRef.current?.contains(e.target as Node) && close();
+    document.addEventListener("scroll", onScroll, true);
     return () => {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
-      document.removeEventListener("scroll", close, true);
+      document.removeEventListener("scroll", onScroll, true);
     };
   }, [ctx]);
 

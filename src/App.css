@@ -2283,11 +2283,12 @@ div.server-pill { cursor: pointer; user-select: none; -webkit-user-select: none;
 .split.on > .split-arrow svg { transform: rotate(180deg); }
 .row-more.on { color: var(--ink); border-color: var(--line); }
 
-.deploy-menu { width: 290px; max-height: 360px; overflow-y: auto; }
+.deploy-menu { width: 290px; max-height: min(360px, calc(100vh - 16px)); display: flex; flex-direction: column; }
+.deploy-menu > * { flex-shrink: 0; }
 .deploy-menu .spinner { width: 12px; height: 12px; }
 .menu-tag { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--red-text); background: var(--red-wash); padding: 1px 7px; border-radius: 999px; }
 .ctx-label { padding: 4px 10px 3px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
-.deploy-menu-steps { display: grid; }
+.deploy-menu > .deploy-menu-steps { display: grid; flex-shrink: 1; min-height: 68px; overflow-y: auto; overscroll-behavior: contain; }
 .ctx-menu .deploy-menu-step {
   all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 9px; min-width: 0;
   padding: 6px 10px; border-radius: 7px;

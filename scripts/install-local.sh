@@ -1,17 +1,33 @@
 #!/usr/bin/env bash
-# Builds Bauxite for this Mac with an ad-hoc signature (no Developer ID, no notarization, no update
-# artifacts) and installs it into /Applications, replacing the existing copy. Also writes
-# dist-local/Bauxite-<version>-arm64-local.zip for copying to another Mac. Nothing is uploaded.
+# Builds Bauxite for this Mac without notarization or update artifacts and installs it into
+# /Applications, replacing the existing copy. Also writes dist-local/Bauxite-<version>-arm64-local.zip
+# for copying to another Mac. Nothing is uploaded.
+#
+# Signed with the Developer ID in the keychain when there is one: macOS then knows every build as the
+# same app (bundle id + team), so what was allowed for Bauxite (Keychain access to the SSH vault with
+# "Always Allow") carries over to the next build. Signed here in one codesign pass without Apple's
+# timestamp (which only notarization needs); Tauri itself builds with an ad-hoc signature. Without a
+# Developer ID the ad-hoc signature stays, which macOS sees as a new app on every build: the Keychain
+# asks again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# "-" is codesign's ad-hoc identity; keeps a Developer ID in the keychain from being picked up.
+IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1)
+
+# "-" is codesign's ad-hoc identity: Tauri doesn't sign with the Developer ID (or ask Apple's timestamp
+# server) and, without APPLE_ID, doesn't notarize. The bundle is re-signed below.
 export APPLE_SIGNING_IDENTITY=-
 unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
 
 npx tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 APP=src-tauri/target/release/bundle/macos/Bauxite.app
+if [ -n "$IDENTITY" ]; then
+  echo "Signing with $IDENTITY (one pass, no timestamp, not notarized)"
+  codesign --force --deep --options runtime --timestamp=none --sign "$IDENTITY" "$APP"
+else
+  echo "No Developer ID in the keychain: ad-hoc signature (the Keychain asks again after each build)"
+fi
 DEST=/Applications/Bauxite.app
 VERSION=$(node -p "require('./package.json').version")
 ZIP="dist-local/Bauxite-$VERSION-arm64-local.zip"
