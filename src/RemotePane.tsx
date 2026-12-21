@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, Project } from "./api";
 import { Check, ChevronDown, ChevronLeft, Cloud, Folder, Key, Logs, Pencil, Plus, Restart, Rocket, Search, TerminalIcon } from "./icons";
 import { listen } from "@tauri-apps/api/event";
@@ -127,6 +127,12 @@ export default function RemotePane({
   const [color, setColor] = useState<RemoteColor | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Open servers that don't fit on the bar's line, and the "+N" menu that lists them.
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [more, setMore] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -274,6 +280,56 @@ export default function RemotePane({
       window.removeEventListener("keydown", onKey);
     };
   }, [menu]);
+
+  // The "+N" menu closes the same way.
+  useEffect(() => {
+    if (!more) return;
+    const onDown = (e: MouseEvent) => !moreRef.current?.contains(e.target as Node) && setMore(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMore(false);
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [more]);
+  useEffect(() => {
+    if (!hidden.length) setMore(false);
+  }, [hidden.length]);
+
+  // Fits as many open servers on the line as there's room for, in order; the rest go under "+N".
+  // The one on screen always stays on the line. Widths come from an invisible copy of every tab.
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    const mirror = measureRef.current;
+    if (!strip || !mirror) return;
+    const GAP = 6, ADD = 34, MORE = 64;
+    const fit = () => {
+      const width = (id: string) => (mirror.querySelector(`[data-id="${CSS.escape(id)}"]`) as HTMLElement | null)?.offsetWidth ?? 0;
+      const avail = strip.clientWidth;
+      const all = order.reduce((n, id) => n + width(id) + GAP, 0) + ADD;
+      let next: string[] = [];
+      if (all > avail) {
+        let room = avail - ADD - MORE - GAP;
+        if (current && order.includes(current)) room -= width(current) + GAP;
+        const shown = new Set<string>(current ? [current] : []);
+        for (const id of order) {
+          if (id === current) continue;
+          const w = width(id) + GAP;
+          if (w > room) break;
+          room -= w;
+          shown.add(id);
+        }
+        next = order.filter((id) => !shown.has(id));
+      }
+      setHidden((h) => (h.join() === next.join() ? h : next));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(strip);
+    ro.observe(mirror);
+    return () => ro.disconnect();
+  }, [order, current, open, servers]);
 
   // Esc ends sorting.
   useEffect(() => {
@@ -645,6 +701,16 @@ export default function RemotePane({
     );
   }
 
+  const openServers = order.map((id) => servers.find((x) => x.id === id)).filter((s): s is RemoteServer => !!s);
+  // One dot: the environment's colour, ringed in green while its terminal is connected.
+  const pillBody = (s: RemoteServer) => (
+    <>
+      <span className={`env-dot ${open[s.id] ? "connected" : ""}`} title={open[s.id] ? "Terminal connected" : undefined} />
+      <span className="server-label">{s.label}</span>
+      <span className="server-host">{s.host}</span>
+    </>
+  );
+
   return (
     <div className="remote">
       {server ? (
@@ -652,10 +718,9 @@ export default function RemotePane({
         <button className="btn ghost back-servers" onClick={() => setCurrent(null)} title="All servers">
           <ChevronLeft size={15} /> Servers
         </button>
-        <div className="servers" role="tablist" aria-label="Open servers">
-          {order
-            .map((id) => servers.find((x) => x.id === id))
-            .filter((s): s is RemoteServer => !!s)
+        <div className="servers" role="tablist" aria-label="Open servers" ref={stripRef}>
+          {openServers
+            .filter((s) => !hidden.includes(s.id))
             .map((s) => (
               <div
                 key={s.id}
@@ -669,10 +734,7 @@ export default function RemotePane({
                 onContextMenu={(e) => openCtx(e, s)}
                 title={`${s.user}@${s.host}:${s.port}, ${s.remotePath}. Double-click or right-click to edit.`}
               >
-                <span className="env-dot" />
-                <span className="server-label">{s.label}</span>
-                <span className="server-host">{s.host}</span>
-                {open[s.id] && <span className="pulse" title="Terminal connected" />}
+                {pillBody(s)}
                 <button className="pill-x" aria-label={`Disconnect ${s.label}`} title={`Disconnect ${s.label}`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -683,6 +745,74 @@ export default function RemotePane({
                 </button>
               </div>
             ))}
+          {hidden.length > 0 && (
+            <div className="server-menu-wrap" ref={moreRef}>
+              <button
+                className={`server-more ${more ? "on" : ""}`}
+                onClick={() => setMore((m) => !m)}
+                title={`${hidden.length} more open server${hidden.length === 1 ? "" : "s"}`}
+                aria-haspopup="menu"
+                aria-expanded={more}
+              >
+                <span className="server-more-dots">
+                  {openServers
+                    .filter((s) => hidden.includes(s.id))
+                    .slice(0, 3)
+                    .map((s) => (
+                      <span key={s.id} className={`env-dot env-${s.color}`} />
+                    ))}
+                </span>
+                +{hidden.length}
+                <ChevronDown size={13} />
+              </button>
+              {more && (
+                <div className="server-menu" role="menu">
+                  <div className="server-menu-title">More open servers</div>
+                  {openServers
+                    .filter((s) => hidden.includes(s.id))
+                    .map((s) => (
+                      <div
+                        key={s.id}
+                        role="menuitem"
+                        tabIndex={0}
+                        className={`server-menu-item open env-${s.color}`}
+                        onClick={() => {
+                          setMore(false);
+                          setCurrent(s.id);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter" && e.key !== " ") return;
+                          e.preventDefault();
+                          setMore(false);
+                          setCurrent(s.id);
+                        }}
+                        onContextMenu={(e) => openCtx(e, s)}
+                      >
+                        <span className={`env-dot ${open[s.id] ? "connected" : ""}`} />
+                        <span className="server-menu-text">
+                          <span className="server-menu-name">{s.label}</span>
+                          <span className="server-menu-sub">
+                            <span>
+                              {s.user}@{s.host}
+                              {s.port !== 22 ? `:${s.port}` : ""}
+                            </span>
+                            {open[s.id] && <span className="server-menu-live">Connected</span>}
+                          </span>
+                        </span>
+                        <button className="pill-x" aria-label={`Disconnect ${s.label}`} title={`Disconnect ${s.label}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            disconnect(s.id);
+                          }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="server-menu-wrap" ref={menuRef}>
             <button
               className={`server-add ${menu ? "on" : ""}`}
@@ -741,8 +871,18 @@ export default function RemotePane({
               </div>
             )}
           </div>
+          {/* Invisible copies of every open tab, to measure what fits. */}
+          <div className="servers-measure" aria-hidden>
+            <div ref={measureRef}>
+              {openServers.map((s) => (
+                <div key={s.id} data-id={s.id} className={`server-pill env-${s.color} ${s.id === server.id ? "on" : ""}`}>
+                  {pillBody(s)}
+                  <span className="pill-x">×</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
-        <span className="spacer" />
         <div className="seg small" role="tablist">
           {tabs.map((t) => (
             <button key={t.id} role="tab" aria-selected={view === t.id} className={view === t.id ? "on" : ""} onClick={() => setSub(t.id)}>

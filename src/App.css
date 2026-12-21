@@ -1555,8 +1555,31 @@ button.run-chip.stopping { cursor: default; opacity: 0.5; animation: chip-fade 1
 .remote-empty p { max-width: 460px; }
 .remote-empty > svg { color: var(--red); }
 
-.remote-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.servers { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.remote-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.remote-bar > .back-servers, .remote-bar > .seg { flex-shrink: 0; }
+/* One line: tabs that don't fit go under "+N" (measured in RemotePane). */
+.servers { position: relative; flex: 1 1 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.servers > * { flex-shrink: 0; }
+.servers-measure { position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.servers-measure > div { display: flex; gap: 6px; width: max-content; }
+.server-more {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 9px 0 10px;
+  border-radius: 9px; border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; transition: border-color 0.12s, background 0.12s;
+}
+.server-more:hover, .server-more.on { border-color: var(--line-strong); background: color-mix(in srgb, var(--ink) 3%, var(--paper)); }
+.server-more:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.server-more svg { color: var(--muted); transition: transform 0.15s; }
+.server-more.on svg { transform: rotate(180deg); }
+.server-more-dots { display: inline-flex; }
+.server-more-dots .env-dot { width: 7px; height: 7px; box-shadow: 0 0 0 1.5px var(--paper); }
+.server-more-dots .env-dot + .env-dot { margin-left: -2px; }
+.server-menu-item.open { align-items: center; }
+.server-menu-item.open .env-dot { margin-top: 0; }
+.server-menu-item.open .server-menu-text { flex: 1; }
+.server-menu-item.open .pill-x { opacity: 0.6; }
+.server-menu-item.open:hover .pill-x, .server-menu-item.open .pill-x:focus-visible { opacity: 1; }
+.server-menu-live { color: var(--green); font-weight: 550; }
 .server-pill {
   all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 11px;
   border-radius: 9px; border: 1px solid var(--line); background: var(--paper); font-size: 13.5px; font-weight: 550;
@@ -1568,9 +1591,13 @@ button.run-chip.stopping { cursor: default; opacity: 0.5; animation: chip-fade 1
   background: color-mix(in srgb, var(--env) 7%, var(--paper));
 }
 .server-pill:focus-visible { outline: 2px solid var(--env); outline-offset: 2px; }
-.server-pill .pulse { width: 6px; height: 6px; }
-.env-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--env); flex-shrink: 0; }
+.env-dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--env); flex-shrink: 0; }
 .server-pill.on .env-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--env) 22%, transparent); }
+/* connected: the environment dot gets a green ring (and a soft pulse) instead of a second dot */
+.env-dot.connected, .server-pill.on .env-dot.connected { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--green); }
+.env-dot.connected::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--green); opacity: 0; animation: ring 2.4s ease-out infinite; }
+.server-pill.on .env-dot.connected { background: var(--env); }
+@media (prefers-reduced-motion: reduce) { .env-dot.connected::after { animation: none; } }
 .server-host { color: var(--muted); font-weight: 450; font-size: 12.5px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .server-add {
   all: unset; cursor: pointer; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px;

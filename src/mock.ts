@@ -219,6 +219,12 @@ let remoteServers: any[] = q.has("noremote") ? [] : [
   { id: "srv-2", label: "Staging", color: "amber", host: "staging.shop.example", port: 2222, user: "deploy", auth: "key", keyPath: "~/.ssh/staging", remotePath: "/var/www/shop", deploySteps: [], logFile: "", os: { id: "almalinux", idLike: "rhel centos fedora", name: "AlmaLinux", version: "9.4", pretty: "AlmaLinux 9.4 (Seafoam Ocelot)" } },
   { id: "srv-3", label: "Legacy", color: "gray", host: "old.shop.example", port: 22, user: "root", auth: "password", keyPath: null, remotePath: "/srv/shop", deploySteps: [], logFile: "", os: { id: "rhel", idLike: "fedora", name: "Red Hat Enterprise Linux", version: "8.10", pretty: "Red Hat Enterprise Linux 8.10 (Ootpa)" } },
   { id: "srv-4", label: "Sandbox", color: "violet", host: "10.0.0.8", port: 22, user: "dev", auth: "agent", keyPath: null, remotePath: "~/app", deploySteps: [], logFile: "", os: null },
+  // ?manyremote: enough servers to overflow the open-tabs bar.
+  ...(q.has("manyremote") ? [
+    { id: "srv-5", label: "root insta prod", color: "amber", host: "100.126.92.93", port: 22, user: "root", auth: "agent", keyPath: null, remotePath: "~", deploySteps: [], logFile: "", os: null },
+    { id: "srv-6", label: "insta test", color: "green", host: "10.0.0.21", port: 22, user: "forge", auth: "agent", keyPath: null, remotePath: "/var/www/insta", deploySteps: [], logFile: "", os: null },
+    { id: "srv-7", label: "Workers", color: "blue", host: "workers.shop.example", port: 22, user: "forge", auth: "agent", keyPath: null, remotePath: "/home/forge/shop", deploySteps: [], logFile: "", os: null },
+  ] : []),
 ];
 
 export function installMocks() {
