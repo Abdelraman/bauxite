@@ -23,6 +23,14 @@ export function Mark({ size = 26 }: P) {
   );
 }
 
+/** A recipe: steps to follow. */
+export const Steps = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="m3.5 6 1.5 1.5L8 4.5M3.5 13 5 14.5l3-3" />
+    <path d="M12 6h8.5M12 13h8.5M12 20h8.5M5.5 20h.01" />
+  </svg>
+);
+
 export const Server = ({ size }: P) => (
   <svg {...base(size)}>
     <rect x="3" y="4" width="18" height="7" rx="2" />

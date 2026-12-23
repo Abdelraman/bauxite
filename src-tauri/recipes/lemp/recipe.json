@@ -1,0 +1,186 @@
+{
+  "id": "lemp",
+  "name": "PHP + Nginx + MariaDB",
+  "category": "setup",
+  "os": [
+    "debian"
+  ],
+  "description": "PHP-FPM with common extensions and tuned OPcache, Nginx, MariaDB with a root password, memory sized to the server and a slow query log, and optionally swap, Redis, Composer and an HTTPS site with Let's Encrypt.",
+  "options": [
+    {
+      "key": "php",
+      "section": "PHP",
+      "label": "PHP version",
+      "type": "select",
+      "choices": [
+        "8.5",
+        "8.4",
+        "8.3",
+        "8.2",
+        "8.1"
+      ],
+      "default": "8.3",
+      "help": "Installed from the Ondřej Surý repository and made the default php command. Other installed versions are left in place."
+    },
+    {
+      "key": "php_ext",
+      "label": "PHP extensions",
+      "type": "multi",
+      "choices": [
+        "curl",
+        "zip",
+        "xml",
+        "mysql",
+        "pgsql",
+        "sqlite3",
+        "gd",
+        "mbstring",
+        "soap",
+        "bcmath",
+        "gmp",
+        "intl",
+        "imagick",
+        "redis",
+        "opcache",
+        "readline"
+      ],
+      "default": [
+        "curl",
+        "zip",
+        "xml",
+        "mysql",
+        "gd",
+        "mbstring",
+        "soap",
+        "bcmath",
+        "gmp",
+        "intl",
+        "imagick"
+      ],
+      "help": "Installed as php<version>-<extension> packages. Laravel needs at least curl, mbstring, xml, zip and mysql; opcache is built into PHP 8.5+."
+    },
+    {
+      "key": "db_root_password",
+      "section": "Database",
+      "label": "MariaDB root password",
+      "type": "secret",
+      "generate": true,
+      "help": "Set as the password of MariaDB's root user. Use Generate to make one. Bauxite remembers it for this server (in your Mac's Keychain) and fills it in for the Laravel recipe."
+    },
+    {
+      "key": "redis",
+      "section": "Extras",
+      "label": "Install Redis",
+      "type": "toggle",
+      "default": true,
+      "help": "Redis server, for cache, sessions and queues. Listens on localhost only."
+    },
+    {
+      "key": "composer",
+      "label": "Install Composer",
+      "type": "toggle",
+      "default": true,
+      "help": "The PHP package manager, installed to /usr/local/bin/composer. Needed by the Laravel recipe."
+    },
+    {
+      "key": "supervisor",
+      "label": "Install Supervisor",
+      "type": "toggle",
+      "default": false,
+      "help": "Keeps long-running processes such as queue workers alive. The Laravel recipe installs it on its own when its queue worker is on."
+    },
+    {
+      "key": "swap",
+      "label": "Add swap",
+      "type": "toggle",
+      "default": true,
+      "help": "Creates /swapfile (the size of the RAM, between 1 and 4 GB) with vm.swappiness=10, so a memory spike slows the server down instead of the kernel killing MariaDB or PHP. Skipped when the server already has swap or the disk has too little free space."
+    },
+    {
+      "key": "letsencrypt",
+      "section": "HTTPS",
+      "label": "Set up Let's Encrypt (HTTPS)",
+      "type": "toggle",
+      "default": false,
+      "help": "Creates an Nginx site for the domain and gets a free certificate with certbot, renewed automatically. The domain's DNS must already point at this server."
+    },
+    {
+      "key": "domain",
+      "label": "Domain",
+      "type": "text",
+      "when": "letsencrypt",
+      "help": "e.g. shop.example.com, without http://."
+    },
+    {
+      "key": "le_email",
+      "label": "Let's Encrypt email",
+      "type": "text",
+      "when": "letsencrypt",
+      "help": "Let's Encrypt emails this address about certificates that are about to expire."
+    }
+  ],
+  "steps": [
+    {
+      "id": "update",
+      "title": "Update package lists"
+    },
+    {
+      "id": "swap",
+      "title": "Add swap",
+      "when": "swap"
+    },
+    {
+      "id": "php-repo",
+      "title": "Add the PHP repository"
+    },
+    {
+      "id": "php",
+      "title": "Install PHP"
+    },
+    {
+      "id": "opcache",
+      "title": "Tune OPcache"
+    },
+    {
+      "id": "nginx",
+      "title": "Install Nginx"
+    },
+    {
+      "id": "mariadb",
+      "title": "Install MariaDB"
+    },
+    {
+      "id": "mariadb-root",
+      "title": "Set the MariaDB root password"
+    },
+    {
+      "id": "mariadb-tune",
+      "title": "Tune MariaDB and log slow queries"
+    },
+    {
+      "id": "redis",
+      "title": "Install Redis",
+      "when": "redis"
+    },
+    {
+      "id": "composer",
+      "title": "Install Composer",
+      "when": "composer"
+    },
+    {
+      "id": "supervisor",
+      "title": "Install Supervisor",
+      "when": "supervisor"
+    },
+    {
+      "id": "site",
+      "title": "Create the Nginx site",
+      "when": "letsencrypt"
+    },
+    {
+      "id": "certbot",
+      "title": "Get a Let's Encrypt certificate",
+      "when": "letsencrypt"
+    }
+  ]
+}

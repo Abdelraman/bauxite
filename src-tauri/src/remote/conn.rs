@@ -128,7 +128,8 @@ impl Remotes {
         }
     }
 
-    async fn connect(&self, s: &RemoteServer) -> Result<Conn, String> {
+    /// A connection of its own, not shared (or closed) with the server's terminals.
+    pub(super) async fn connect(&self, s: &RemoteServer) -> Result<Conn, String> {
         let config = Arc::new(client::Config {
             keepalive_interval: Some(Duration::from_secs(20)),
             keepalive_max: 3,

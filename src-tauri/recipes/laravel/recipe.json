@@ -1,0 +1,545 @@
+{
+  "id": "laravel",
+  "name": "Laravel app from GitHub",
+  "category": "deploy",
+  "os": [
+    "debian"
+  ],
+  "description": "Deploys a Laravel project from a GitHub repository onto a server set up with the PHP + Nginx + MariaDB recipe: its own user, PHP-FPM pool or, optionally, Laravel Octane (Swoole or FrankenPHP), .env, database, Composer, artisan caches, and optionally migrations, an Nginx site, a local or external Redis (checked, and set in .env), a queue worker or Horizon and Reverb under Supervisor, and the scheduler. Run it again to deploy the latest code.",
+  "host": {
+    "label": "{{app_name}} {{environment}}",
+    "username": "{{app_user}}",
+    "password": "{{app_user_password}}"
+  },
+  "link": {
+    "repo": "{{repo}}",
+    "path": "{{base_dir}}/{{app_name}}",
+    "logFile": "storage/logs/laravel.log",
+    "octane": "octane",
+    "horizon": "queue=horizon"
+  },
+  "options": [
+    {
+      "key": "repo",
+      "section": "Repository",
+      "label": "GitHub repository",
+      "type": "text",
+      "help": "The repository to deploy, as owner/name or any GitHub URL (https://github.com/owner/name, git@github.com:owner/name.git).",
+      "required": true
+    },
+    {
+      "key": "branch",
+      "label": "Branch",
+      "type": "text",
+      "default": "main",
+      "help": "The branch to check out. Re-running the recipe fetches it and resets the server copy to its latest commit; changes made on the server to tracked files are discarded.",
+      "required": true
+    },
+    {
+      "key": "github_token",
+      "label": "GitHub token",
+      "type": "secret",
+      "remember": false,
+      "help": "A personal access token with read access to the repository (fine-grained: Contents read-only). It is used for git and for Composer packages hosted on GitHub during this run only: never saved in Bauxite, on the server, or in .git/config."
+    },
+    {
+      "key": "app_name",
+      "section": "Project",
+      "label": "Project name",
+      "type": "text",
+      "default": "{{repo|basename|slug}}",
+      "help": "Taken from the repository name (https://github.com/acme/dine.git → dine; my-shop → my_shop) until you edit it; empty it to go back. Lowercase letters, digits and _. Names the project folder, the PHP-FPM pool and (with the environment) the Supervisor config, starts the database and user names, and sets REDIS_PREFIX=<project name>_ in .env (apps sharing Redis need different prefixes).",
+      "required": true
+    },
+    {
+      "key": "app_title",
+      "label": "App name",
+      "type": "text",
+      "default": "{{repo|basename|title}}",
+      "help": "APP_NAME in .env, the name Laravel shows (page titles, mail sender name, notifications). Taken from the repository name (acme/my-shop → My Shop) until you edit it; empty it to go back. Any text without line breaks."
+    },
+    {
+      "key": "environment",
+      "label": "Environment",
+      "type": "select",
+      "choices": [
+        "production",
+        "test",
+        "staging",
+        "dev"
+      ],
+      "default": "production",
+      "help": "Goes into the user names (shop_production_user) and sets APP_ENV in .env:\nproduction → production, with APP_DEBUG=false\ntest, staging → staging, with APP_DEBUG=true\ndev → local, with APP_DEBUG=true\n(Laravel's own \"testing\" env is meant for PHPUnit, so it isn't used.)"
+    },
+    {
+      "key": "base_dir",
+      "label": "Install folder",
+      "type": "text",
+      "default": "/var/www",
+      "help": "The project is installed in <install folder>/<project name>, e.g. /var/www/shop. The folder itself must be readable by Nginx (www-data).",
+      "required": true
+    },
+    {
+      "key": "app_user",
+      "label": "Linux user",
+      "type": "text",
+      "default": "{{app_name}}_{{environment}}_user",
+      "help": "The Linux user that owns the code and runs PHP for this project. Nginx can only read the files, through this user's group. Created if it doesn't exist.\nFollows <project>_<environment>_user until you edit it; empty it to go back. At most 32 characters.",
+      "required": true
+    },
+    {
+      "key": "app_user_password",
+      "label": "Linux user password",
+      "type": "secret",
+      "generate": true,
+      "rememberBy": "app_user",
+      "help": "Lets you log in over SSH as the Linux user. After a successful run, a server named \"<project> <environment>\" (e.g. dine production) is added to your servers with this user and password, or updated if you already have one for this user on this server. Use Generate to make one. Remembered per Linux user on this server; entering another one changes it.\nNot the database password: MariaDB has its own user below."
+    },
+    {
+      "key": "app_url",
+      "label": "App URL",
+      "type": "text",
+      "help": "APP_URL in .env, e.g. https://shop.example.com. Empty: https://<domain> when the Nginx site and HTTPS are on and the domain has a Let's Encrypt certificate, otherwise http://<domain> when the Nginx site is on, otherwise left as it is in .env."
+    },
+    {
+      "key": "no_dev",
+      "label": "Skip dev packages (--no-dev)",
+      "type": "toggle",
+      "default": true,
+      "help": "Runs composer install --no-dev, leaving out require-dev packages (test tools, debug bars). Keep it on for production; turn it off for staging if you need them."
+    },
+    {
+      "key": "db_name",
+      "section": "Database",
+      "label": "Database name",
+      "type": "text",
+      "default": "{{app_name}}_{{environment}}",
+      "help": "The MariaDB database to create (utf8mb4) if it doesn't exist.\nFollows <project>_<environment> (e.g. dine_production) until you edit it; empty it to go back.",
+      "required": true
+    },
+    {
+      "key": "db_user",
+      "label": "Database user",
+      "type": "text",
+      "default": "{{app_name}}_{{environment}}_user",
+      "help": "A MariaDB user with access to this database only, created for localhost and 127.0.0.1.\nFollows <project>_<environment>_user until you edit it; empty it to go back.",
+      "required": true
+    },
+    {
+      "key": "db_password",
+      "label": "Database password",
+      "type": "secret",
+      "generate": true,
+      "rememberBy": "db_user",
+      "help": "The password for the database user, written to .env as DB_PASSWORD. Use Generate to make one. Remembered per database user on this server, so redeploys keep it; entering another one changes it. Can't contain a single quote."
+    },
+    {
+      "key": "db_root_password",
+      "label": "MariaDB root password",
+      "type": "secret",
+      "help": "The root password set by the PHP + Nginx + MariaDB recipe; filled in automatically when that recipe ran on this server from Bauxite. Only used to create the database and its user (and to check and replace it when importing a dump); not written to the server."
+    },
+    {
+      "key": "import_db",
+      "label": "Import a database dump",
+      "type": "toggle",
+      "default": false,
+      "help": "Uploads a dump from this computer and imports it into the database, as the database user, right after the database is created and before migrations (so \"migrate\" only adds what the dump lacks). Into an empty database only, unless \"Replace existing tables\" is on. Can't be combined with migrate:fresh --seed, which would drop the imported tables.\nThe dump is picked every run: turn this off for redeploys that shouldn't touch the data."
+    },
+    {
+      "key": "db_dump",
+      "label": "Database dump",
+      "type": "files",
+      "single": true,
+      "maxMB": 4096,
+      "help": "The database dump on this computer, picked every run and never stored by Bauxite. Up to 4 GB: plain .sql, or compressed (.sql.gz, .sql.bz2, .sql.xz, .sql.zst), or a .zip or .tar.gz holding one .sql file. The format is read from the file itself.\nIt's uploaded to a private temp folder on the server, removed after the run, and streamed into the database without unpacking it to disk. Statements that create or switch databases (CREATE DATABASE, USE) and DEFINER clauses are left out, so a dump from another server goes into this database; MySQL 8 collations (utf8mb4_0900_*) become utf8mb4_unicode_ci on a MariaDB that lacks them.",
+      "when": "import_db"
+    },
+    {
+      "key": "db_replace",
+      "label": "Replace existing tables",
+      "type": "toggle",
+      "default": false,
+      "help": "Off: the import stops, without changing anything, when the database already has tables.\nOn: DROPS THE DATABASE (every table, view, trigger and routine in it) and creates it again, empty, before importing. Its users and their access stay. Take a backup first on a live database.",
+      "when": "import_db",
+      "danger": "1"
+    },
+    {
+      "key": "migrate",
+      "label": "Migrations",
+      "type": "select",
+      "choices": [
+        "off",
+        "migrate",
+        "migrate --seed",
+        "migrate:fresh --seed"
+      ],
+      "default": "off",
+      "help": "What runs after Composer (with --force, which Laravel needs outside local):\nmigrate: runs new migrations.\nmigrate --seed: new migrations, then the seeders.\nmigrate:fresh --seed: DROPS EVERY TABLE in the database, migrates from scratch, then seeds. For a first install or a test server; never on a live database.\nSeeders that use factories need Faker, a dev package: turn off \"Skip dev packages\" to seed.",
+      "danger": "migrate:fresh --seed"
+    },
+    {
+      "key": "s3",
+      "section": "Storage",
+      "label": "Use AWS S3",
+      "type": "toggle",
+      "default": false,
+      "help": "On: sets FILESYSTEM_DISK=s3 and the AWS_* keys in .env from the fields below (AWS S3, or an S3-compatible service like DigitalOcean Spaces, Cloudflare R2 or MinIO through the endpoint).\nOff: sets FILESYSTEM_DISK=local, so uploads go to storage/app on the server; the AWS_* keys in .env are left as they are."
+    },
+    {
+      "key": "s3_key",
+      "label": "Access key ID",
+      "type": "text",
+      "when": "s3",
+      "help": "AWS_ACCESS_KEY_ID in .env."
+    },
+    {
+      "key": "s3_secret",
+      "label": "Secret access key",
+      "type": "secret",
+      "when": "s3",
+      "rememberBy": "app_user",
+      "help": "AWS_SECRET_ACCESS_KEY in .env. Remembered per Linux user on this server, so redeploys keep it. Can't contain a single quote."
+    },
+    {
+      "key": "s3_region",
+      "label": "Region",
+      "type": "text",
+      "default": "us-east-1",
+      "when": "s3",
+      "help": "AWS_DEFAULT_REGION in .env, e.g. eu-central-1. For R2 use auto."
+    },
+    {
+      "key": "s3_bucket",
+      "label": "Bucket",
+      "type": "text",
+      "when": "s3",
+      "help": "AWS_BUCKET in .env: the bucket's name, not its URL."
+    },
+    {
+      "key": "s3_url",
+      "label": "Public URL",
+      "type": "text",
+      "when": "s3",
+      "optional": true,
+      "help": "AWS_URL in .env: the base URL files are served from, e.g. a CDN. Empty: Laravel builds it from the bucket and region."
+    },
+    {
+      "key": "s3_endpoint",
+      "label": "Endpoint",
+      "type": "text",
+      "when": "s3",
+      "optional": true,
+      "help": "AWS_ENDPOINT in .env, for S3-compatible services, e.g. https://fra1.digitaloceanspaces.com. Empty for AWS S3."
+    },
+    {
+      "key": "octane",
+      "section": "PHP runtime",
+      "label": "Use Laravel Octane",
+      "type": "toggle",
+      "default": false,
+      "help": "Off: a PHP-FPM pool for the project; every request starts fresh.\nOn: Laravel Octane behind Nginx (Nginx still serves static files and HTTPS).\nOctane keeps the app in memory between requests (much faster, but code must not leak state between requests) and needs laravel/octane in the project's composer.json: commit it in the repository, the server copy is reset to the branch on each deploy.\nEach run reloads Octane's workers on the new code (php artisan octane:reload), so deploys don't drop requests. Switching runtime briefly restarts PHP; the unused one (the FPM pool or the Octane process) is removed.\nThe toggle decides on every run: deploying with it off moves a project that runs Octane back to PHP-FPM. To switch without redeploying, use the \"Switch Laravel runtime\" recipe."
+    },
+    {
+      "key": "octane_server",
+      "label": "Octane server",
+      "type": "select",
+      "choices": [
+        "frankenphp",
+        "swoole"
+      ],
+      "default": "frankenphp",
+      "when": "octane",
+      "help": "swoole: the Swoole extension (installed from the PHP repository, or built with PECL).\nfrankenphp: FrankenPHP, downloaded into the project folder. It runs its own bundled PHP, not /etc/php: missing extensions are listed as a warning. Its php.ini is /etc/frankenphp/php.ini (memory_limit = 512M), shared by every FrankenPHP project on the server. If the project has a Caddyfile at its root, Octane starts with --caddyfile=<project folder>/Caddyfile."
+    },
+    {
+      "key": "octane_port",
+      "label": "Octane port",
+      "type": "text",
+      "when": "octane",
+      "optional": true,
+      "help": "The local port Octane listens on (127.0.0.1, behind Nginx); give each project on the server its own. FrankenPHP also uses the next port for its admin API.\nEmpty: the port this project used last time, else the first free port from 8000 up (8000, 8001, ...)."
+    },
+    {
+      "key": "octane_workers",
+      "label": "Octane workers",
+      "type": "text",
+      "when": "octane",
+      "default": "auto",
+      "help": "How many workers handle requests at the same time; auto is one per CPU core. Each worker keeps the app in memory (often 50-150 MB)."
+    },
+    {
+      "key": "octane_max_requests",
+      "label": "Requests per worker",
+      "type": "text",
+      "when": "octane",
+      "default": "500",
+      "help": "A worker is replaced after this many requests, which caps memory leaks."
+    },
+    {
+      "key": "fpm_workers",
+      "label": "PHP-FPM max workers",
+      "type": "text",
+      "default": "20",
+      "help": "pm.max_children of the project's PHP-FPM pool (with Octane off): how many requests PHP handles at the same time. Spare workers are scaled from it.\nEach worker takes about 60–120 MB of RAM, so 20 needs up to ~2.5 GB. When every worker is busy, new requests wait, and slow pages turn into timeouts (e.g. Cloudflare 522/524); the PHP-FPM log then says \"server reached pm.max_children\".\nRequests slower than 1 second are written with a PHP stack trace to /var/log/php<version>-fpm-<project>-slow.log."
+    },
+    {
+      "key": "nginx",
+      "section": "Web server",
+      "label": "Create the Nginx site",
+      "type": "toggle",
+      "default": true,
+      "help": "Serves <project folder>/public for the domain, passing PHP to the runtime above (PHP-FPM or Octane). If a site for the domain exists (e.g. with HTTPS from certbot), only its root and PHP handler are changed."
+    },
+    {
+      "key": "domain",
+      "label": "Domain",
+      "type": "text",
+      "when": "nginx",
+      "help": "The domain the site answers to, e.g. shop.example.com. Point its DNS at this server.\nFor HTTPS, see \"HTTPS with Let's Encrypt\" below."
+    },
+    {
+      "key": "www",
+      "label": "Also serve www.<domain>",
+      "type": "toggle",
+      "default": true,
+      "when": "nginx",
+      "help": "The site also answers to www.<domain> (in server_name and on the HTTPS certificate). Only when www.<domain> has a DNS record (A, AAAA or CNAME, e.g. a CNAME to the domain): without one it's left out with a note, so the certificate doesn't fail. Ignored when the domain already starts with www.\nOff: the site answers to the domain only."
+    },
+    {
+      "key": "https",
+      "label": "HTTPS with Let's Encrypt",
+      "type": "toggle",
+      "default": true,
+      "help": "Needs the Nginx site and certbot (installed by the PHP + Nginx + MariaDB recipe with Let's Encrypt on). Uses the domain's certificate, getting one if it has none, and redirects http to https; certbot's timer renews it. The domain's DNS must point at this server (behind Cloudflare's proxy, set it to DNS only while the certificate is issued). Runs last; if certbot is missing or can't get a certificate, the run fails here, after everything else is set up. Also adds a default HTTPS server (/etc/nginx/sites-enabled/000-termy-default-ssl, unless the server has one) that refuses names without a site of their own, e.g. the server's IP or a domain not set up yet, so they don't get another project's site.\nOff: the site is left as it is (HTTPS lines certbot added earlier stay), and an empty App URL becomes http://<domain>."
+    },
+    {
+      "key": "redis_server",
+      "section": "Redis",
+      "label": "Redis",
+      "type": "select",
+      "choices": [
+        "off",
+        "local",
+        "external"
+      ],
+      "default": "off",
+      "help": "Where the app's Redis is; checked before deploying (it must answer PING):\nlocal: Redis on this server, installed if missing. Sets REDIS_HOST=127.0.0.1, REDIS_PORT=6379 and REDIS_PASSWORD=null in .env.\nexternal: a Redis server elsewhere (or a managed one). Sets REDIS_HOST, REDIS_PORT and REDIS_PASSWORD from the fields below.\nBoth comment out REDIS_URL, which would override them. CACHE_STORE, SESSION_DRIVER and QUEUE_CONNECTION are left as they are in .env.\noff: the REDIS_* keys in .env are left as they are (REDIS_PREFIX is always set)."
+    },
+    {
+      "key": "redis_server_host",
+      "label": "Redis host",
+      "type": "text",
+      "when": "redis_server=external",
+      "help": "REDIS_HOST in .env: the Redis server's hostname or IP, reachable from this server."
+    },
+    {
+      "key": "redis_server_port",
+      "label": "Redis port",
+      "type": "text",
+      "default": "6379",
+      "when": "redis_server=external",
+      "help": "REDIS_PORT in .env."
+    },
+    {
+      "key": "redis_server_password",
+      "label": "Redis password",
+      "type": "secret",
+      "when": "redis_server=external",
+      "optional": true,
+      "rememberBy": "app_user",
+      "help": "REDIS_PASSWORD in .env. Empty: no password (REDIS_PASSWORD=null). Remembered per Linux user on this server. Can't contain a single quote."
+    },
+    {
+      "key": "queue",
+      "section": "Queue",
+      "label": "Queue worker",
+      "type": "select",
+      "choices": [
+        "off",
+        "supervisor",
+        "horizon"
+      ],
+      "default": "off",
+      "help": "How the queue is worked:\nsupervisor: always-running php artisan queue:work workers kept alive by Supervisor (installed if missing). Jobs start right away; best for busy queues.\nhorizon: Laravel Horizon under Supervisor, instead of queue:work. Needs laravel/horizon in the project and Redis queues (QUEUE_CONNECTION=redis).\noff: no worker; one set up by an earlier run is removed.\nA cron queue worker (/etc/cron.d/<project name>-queue) set up by an older version is removed. Switching removes the other kind, and each deploy restarts the workers on the new code (supervisorctl restart, which lets running jobs finish first)."
+    },
+    {
+      "key": "horizon_conf",
+      "section": "Supervisor",
+      "label": "Horizon Supervisor config",
+      "type": "textarea",
+      "when": "queue=horizon",
+      "default": "[program:{{name}}_{{env}}_horizon]\nprocess_name=%(program_name)s\ncommand=/usr/bin/php{{php}} {{path}}/artisan horizon\ndirectory={{path}}\nuser={{user}}\nautostart=true\nautorestart=true\nstopasgroup=true\nkillasgroup=true\nstopwaitsecs=3600\nredirect_stderr=true\nstdout_logfile=/var/log/supervisor/{{name}}_{{env}}_horizon.log",
+      "help": "Added to /etc/supervisor/conf.d/<project name>_<environment>.conf (e.g. dine_test.conf). {{name}} is the project name and {{env}} the environment (dine and test, so the program is dine_test_horizon); {{path}}, {{user}} and {{php}} are filled in. Keep the program named {{name}}_{{env}}_horizon.\nKeep numprocs at 1: Horizon starts its own workers (set in config/horizon.php). stopwaitsecs should be longer than your longest job."
+    },
+    {
+      "key": "supervisor_conf",
+      "label": "Supervisor config",
+      "type": "textarea",
+      "when": "queue=supervisor",
+      "default": "[program:{{name}}_{{env}}_worker]\nprocess_name=%(program_name)s_%(process_num)02d\ncommand=/usr/bin/php{{php}} {{path}}/artisan queue:work --sleep=3 --tries=3 --max-time=3600\ndirectory={{path}}\nuser={{user}}\nnumprocs=2\nautostart=true\nautorestart=true\nstopasgroup=true\nkillasgroup=true\nstopwaitsecs=3600\nredirect_stderr=true\nstdout_logfile=/var/log/supervisor/{{name}}_{{env}}_worker.log",
+      "help": "Added to /etc/supervisor/conf.d/<project name>_<environment>.conf, e.g. dine_test.conf (with Reverb, when on). These are filled in:\n{{name}}  the project name, e.g. dine\n{{env}}  the environment, e.g. test (the program, {{name}}_{{env}}_worker, is dine_test_worker)\n{{path}}  the project folder\n{{user}}  the project user\n{{php}}  the PHP version, e.g. 8.3\nChange numprocs for more workers, or the queue:work flags (--queue=high,default, --tries, --timeout)."
+    },
+    {
+      "key": "reverb",
+      "label": "Run Reverb (websockets)",
+      "type": "toggle",
+      "default": false,
+      "help": "Runs php artisan reverb:start under Supervisor as the project user, restarted on each deploy. Needs laravel/reverb in the project.\nWith the Nginx site on, Reverb listens on 127.0.0.1 only and the site proxies it: websocket connections to /app/<key> and the /apps/... API Laravel broadcasts to, so clients use wss://<domain> through the site's HTTPS. Plain (non-websocket) requests to /app/... still reach Laravel, but the app's own routes under /apps/<x>/ are taken by Reverb.\nWithout the Nginx site it listens on all interfaces. Turning it off removes the process and the proxy."
+    },
+    {
+      "key": "reverb_port",
+      "label": "Reverb port",
+      "type": "text",
+      "default": "8080",
+      "when": "reverb",
+      "help": "The local port Reverb listens on; give each project on the server its own port. If REVERB_SERVER_PORT in .env is different (or missing), it's changed to this and the config cache is rebuilt (php artisan config:cache)."
+    },
+    {
+      "key": "reverb_app_id",
+      "label": "Reverb app ID",
+      "type": "text",
+      "when": "reverb",
+      "optional": true,
+      "help": "REVERB_APP_ID in .env. Empty: kept as it is in .env, or a random number when .env has none."
+    },
+    {
+      "key": "reverb_app_key",
+      "label": "Reverb app key",
+      "type": "text",
+      "when": "reverb",
+      "optional": true,
+      "help": "REVERB_APP_KEY in .env: the key browsers connect with, so it must match VITE_REVERB_APP_KEY in the built frontend (public/build). If they differ, Echo gets \"Application does not exist\" (4001).\nEmpty: kept as it is in .env; the run fails when .env has none."
+    },
+    {
+      "key": "reverb_app_secret",
+      "label": "Reverb app secret",
+      "type": "secret",
+      "generate": true,
+      "when": "reverb",
+      "rememberBy": "app_user",
+      "help": "REVERB_APP_SECRET in .env, used by Laravel to sign broadcasts; browsers never see it. Use Generate to make one. Remembered per Linux user on this server. Can't contain a single quote.\nThe step also sets REVERB_HOST=127.0.0.1, REVERB_PORT=<Reverb port> and REVERB_SCHEME=http, so Laravel broadcasts to Reverb directly on this server, and comments out REVERB_LOCAL_CERT, REVERB_LOCAL_PK and REVERB_VERIFY_PEER: HTTPS is handled by the Nginx site with the Let's Encrypt certificate, so Reverb itself serves plain http on 127.0.0.1. Other REVERB_* settings (e.g. the size limits) are left as they are in .env."
+    },
+    {
+      "key": "upload_files",
+      "section": "Files",
+      "label": "Upload files",
+      "type": "toggle",
+      "default": false,
+      "help": "Copies files from this computer into the project folder, e.g. a Firebase service account JSON that isn't in the repository."
+    },
+    {
+      "key": "files",
+      "label": "Files to upload",
+      "type": "files",
+      "env": true,
+      "when": "upload_files",
+      "default": [
+        {
+          "file": "",
+          "path": "storage/app/firebase-auth.json",
+          "env": "FIREBASE_CREDENTIALS"
+        }
+      ],
+      "help": "Copies files from this computer into the project folder on each run, e.g. a Firebase service account JSON that isn't in the repository. Use + to add more; rows without a file are skipped. Files are picked every run and aren't stored by Bauxite.\nPath: where it goes, relative to the project folder (folders are created, an existing file is replaced). Owned by the project user and readable only by it (600).\n.env key: set to that path in .env, e.g. FIREBASE_CREDENTIALS=storage/app/firebase-auth.json. Empty: .env isn't changed."
+    },
+    {
+      "key": "scheduler",
+      "section": "Scheduler",
+      "label": "Run the Laravel scheduler (cron)",
+      "type": "toggle",
+      "default": false,
+      "help": "Adds the standard every-minute php artisan schedule:run entry as the project user, in /etc/cron.d/<project name>-scheduler, so tasks in routes/console.php (or the console Kernel) run. Turning it off later doesn't remove that file."
+    }
+  ],
+  "steps": [
+    {
+      "id": "check",
+      "title": "Check the server"
+    },
+    {
+      "id": "user",
+      "title": "Create the project user"
+    },
+    {
+      "id": "code",
+      "title": "Get the code from GitHub"
+    },
+    {
+      "id": "env",
+      "title": "Set up .env"
+    },
+    {
+      "id": "database",
+      "title": "Create the database"
+    },
+    {
+      "id": "import",
+      "title": "Import the database dump",
+      "when": "import_db"
+    },
+    {
+      "id": "composer",
+      "title": "Install Composer packages"
+    },
+    {
+      "id": "upload",
+      "title": "Upload files",
+      "when": "upload_files"
+    },
+    {
+      "id": "laravel",
+      "title": "Set up Laravel"
+    },
+    {
+      "id": "permissions",
+      "title": "Set file permissions"
+    },
+    {
+      "id": "runtime",
+      "title": "Check the PHP runtime",
+      "when": "octane"
+    },
+    {
+      "id": "octane-server",
+      "title": "Install the Octane server",
+      "when": "octane"
+    },
+    {
+      "id": "fpm",
+      "title": "Create the PHP-FPM pool"
+    },
+    {
+      "id": "octane",
+      "title": "Run Octane under Supervisor",
+      "when": "octane"
+    },
+    {
+      "id": "nginx",
+      "title": "Create the Nginx site",
+      "when": "nginx"
+    },
+    {
+      "id": "nginx-php",
+      "title": "Point Nginx at the PHP runtime"
+    },
+    {
+      "id": "runtime-cleanup",
+      "title": "Remove the unused runtime"
+    },
+    {
+      "id": "supervisor",
+      "title": "Set up the Supervisor processes"
+    },
+    {
+      "id": "scheduler",
+      "title": "Set up the scheduler cron",
+      "when": "scheduler"
+    },
+    {
+      "id": "https",
+      "title": "Set up HTTPS with Let's Encrypt",
+      "when": "https"
+    }
+  ]
+}

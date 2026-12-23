@@ -132,7 +132,7 @@ export type UpdateStatus = {
 /** The app's colours: follow macOS, or always light or dark. */
 export type Theme = "system" | "light" | "dark";
 
-export type RestartImpact = { terminals: number; services: number };
+export type RestartImpact = { terminals: number; services: number; recipes: number };
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

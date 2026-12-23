@@ -324,6 +324,7 @@ async fn projects_scan(app: AppHandle) -> Result<Vec<Project>, String> {
 
 const CLOSE_TAB: &str = "close-tab";
 const OPEN_SETTINGS: &str = "open-settings";
+const QUIT: &str = "quit-app";
 
 /// Tauri's default macOS menu, except ⌘W is "Close Tab" (the page closes its
 /// current terminal tab) instead of "Close Window", which would quit the app,
@@ -353,7 +354,7 @@ fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
                     &P::hide(app, None)?,
                     &P::hide_others(app, None)?,
                     &P::separator(app)?,
-                    &P::quit(app, None)?,
+                    &MenuItem::with_id(app, QUIT, "Quit Bauxite", true, Some("CmdOrCtrl+Q"))?,
                 ],
             )?,
             &Submenu::with_items(
@@ -587,13 +588,17 @@ async fn remote_save(
 /// In a project: takes the server off it (it stays on the Servers page).
 /// With `path` `""`: deletes the server everywhere, with its secrets and history.
 #[tauri::command]
-async fn remote_delete(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<Vec<remote::config::RemoteServer>, String> {
+async fn remote_delete(app: AppHandle, remotes: RemotesState<'_>, recipes: RecipesState<'_>, path: String, id: String) -> Result<Vec<remote::config::RemoteServer>, String> {
     let scope = remote_scope(&app, &path)?;
     let dir = config_dir(&app)?;
     if scope.is_empty() {
+        if recipes.list(&dir).iter().any(|r| r.server_id == id && r.state == remote::recipes::history::State::Running) {
+            return Err("A recipe is running on this server. Stop it first.".into());
+        }
         remotes.stop_jobs(&format!("tail:{id}|"));
         remotes.forget(&id).await;
         remote::history::clear(&dir, Some(&id));
+        remote::recipes::forget_server(&dir, &id);
         let _ = remote::config::delete_secret(&id);
         let _ = remote::config::delete_secret(&remote::config::key_account(&id));
         remote::store::edit(&dir, |st| {
@@ -890,6 +895,130 @@ fn remote_tail_stop(app: AppHandle, remotes: RemotesState<'_>, path: String, id:
     let scope = remote_scope(&app, &path)?;
     remotes.stop_job(&remote::actions::tail_key(&format!("{id}|{scope}")));
     Ok(())
+}
+
+// ---- Recipes ----
+
+type RecipesState<'a> = tauri::State<'a, Arc<remote::recipes::Recipes>>;
+
+#[tauri::command]
+fn recipes_list() -> &'static [remote::recipes::model::Recipe] {
+    remote::recipes::catalog::all()
+}
+
+/// A step's script, to read before running it.
+#[tauri::command]
+fn recipe_script(recipe: String, step: String) -> Result<String, String> {
+    remote::recipes::catalog::own_script(&recipe, &step)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecipeForm {
+    /// What the last run on this server used. Never a secret.
+    values: Option<remote::recipes::model::Values>,
+    /// Names of the secrets remembered for this server.
+    saved: Vec<String>,
+}
+
+#[tauri::command]
+fn recipe_form(app: AppHandle, server_id: String, recipe: String) -> Result<RecipeForm, String> {
+    let last = remote::recipes::history::list(&config_dir(&app)?).into_iter().find(|r| r.server_id == server_id && r.recipe_id == recipe);
+    Ok(RecipeForm { values: last.map(|r| r.values), saved: remote::recipes::saved_slots(&server_id) })
+}
+
+/// Connects and checks the system and root access. `sudo`: a password just typed, kept if it works.
+#[tauri::command]
+async fn recipe_preflight(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    recipes: RecipesState<'_>,
+    server_id: String,
+    recipe: String,
+    sudo: Option<String>,
+) -> Result<remote::recipes::Preflight, String> {
+    let (_, s) = remote_server(&app, "", &server_id)?;
+    let found = recipes.preflight(&remotes, &s, &recipe, sudo).await?;
+    let os = found.os.clone();
+    let _ = remote::store::edit(&config_dir(&app)?, |st| st.set_os(&server_id, os));
+    Ok(found)
+}
+
+#[tauri::command]
+async fn recipe_start(app: AppHandle, remotes: RemotesState<'_>, recipes: RecipesState<'_>, start: remote::recipes::Start) -> Result<String, String> {
+    let (_, s) = remote_server(&app, "", &start.server_id)?;
+    let a = app.clone();
+    let emit = Arc::new(move |e: remote::recipes::Event| {
+        let _ = a.emit("recipe-run", e);
+    });
+    recipes.start(&remotes, s, start, config_dir(&app)?, emit).await
+}
+
+#[tauri::command]
+fn recipe_stop(app: AppHandle, remotes: RemotesState<'_>, recipes: RecipesState<'_>, server_id: String) -> Result<(), String> {
+    let (_, s) = remote_server(&app, "", &server_id)?;
+    recipes.stop(&remotes, &s);
+    Ok(())
+}
+
+#[tauri::command]
+fn recipe_runs(app: AppHandle, recipes: RecipesState<'_>) -> Result<Vec<remote::recipes::history::Run>, String> {
+    Ok(recipes.list(&config_dir(&app)?))
+}
+
+/// A run as it stands, with its output so far; events with a higher `seq` follow on from it.
+#[tauri::command]
+fn recipe_run(app: AppHandle, recipes: RecipesState<'_>, id: String) -> Result<remote::recipes::Snapshot, String> {
+    recipes.snapshot(&config_dir(&app)?, &id)
+}
+
+/// The project here whose `origin` is the repository a run deployed.
+#[tauri::command]
+fn recipe_suggest_project(app: AppHandle, recipes: RecipesState<'_>, id: String) -> Result<Option<String>, String> {
+    let dir = config_dir(&app)?;
+    let Some(want) = recipes.snapshot(&dir, &id)?.run.link.and_then(|l| remote::recipes::repo_slug(&l.repo)) else { return Ok(None) };
+    let Some(root) = settings::load(&dir).projects_dir else { return Ok(None) };
+    Ok(projects::scan(Path::new(&root))?.into_iter().map(|p| p.path).find(|p| {
+        projects::origin(Path::new(p)).and_then(|u| remote::recipes::repo_slug(&u)).as_deref() == Some(want.as_str())
+    }))
+}
+
+/// Links the app a run deployed to a project: its server, folder, log and deploy steps.
+#[tauri::command]
+fn recipe_link_project(app: AppHandle, recipes: RecipesState<'_>, id: String, path: String) -> Result<(), String> {
+    let dir = config_dir(&app)?;
+    let scope = project_path(&app, &path)?;
+    let run = recipes.snapshot(&dir, &id)?.run;
+    let (Some(link), Some(server)) = (run.link, run.saved_server) else { return Err("This run has no app to link".into()) };
+    remote::store::edit(&dir, |st| {
+        let mut s = st.find("", &server)?;
+        let os = s.os.clone();
+        s.remote_path = link.remote_path;
+        s.log_file = link.log_file;
+        s.deploy_steps = link.deploy_steps;
+        st.save(&scope, s)?;
+        st.set_os(&server, os).map(|_| ())
+    })
+}
+
+/// Quits (or closes the window), asking first while a recipe runs: its step would be cut off.
+fn quit(app: &AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let running = app.state::<Arc<remote::recipes::Recipes>>().running();
+    if running == 0 {
+        return app.exit(0);
+    }
+    let a = app.clone();
+    app.dialog()
+        .message("Quitting now cuts it off partway, which can leave the server half set up. You can also stop it from the Recipes page first.")
+        .title(if running == 1 { "A recipe is still running" } else { "Recipes are still running" })
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Quit anyway".into(), "Keep running".into()))
+        .show(move |yes| {
+            if yes {
+                a.exit(0);
+            }
+        });
 }
 
 /// The project in the projects folder with this folder name, as stored (canonical path).
@@ -1385,6 +1514,7 @@ fn update_releases_url() -> &'static str {
 struct RestartImpact {
     terminals: usize,
     services: usize,
+    recipes: usize,
 }
 
 #[tauri::command]
@@ -1394,11 +1524,13 @@ fn update_restart_impact(
     queues: tauri::State<Arc<queue::Queues>>,
     reverbs: tauri::State<ReverbServers>,
     auto: tauri::State<Arc<autostart::Autostart>>,
+    recipes: tauri::State<Arc<remote::recipes::Recipes>>,
 ) -> RestartImpact {
     let running = |ws: Vec<queue::WorkerInfo>| ws.into_iter().filter(|w| w.running).count();
     RestartImpact {
         terminals: terms.count() + remotes.shell_count(),
         services: running(queues.list()) + running(reverbs.0.list()) + running(auto.extras.list()),
+        recipes: recipes.running(),
     }
 }
 
@@ -1432,12 +1564,23 @@ pub fn run() {
                 let _ = app.emit("close-tab", ());
             } else if event.id() == OPEN_SETTINGS {
                 let _ = app.emit("open-settings", ());
+            } else if event.id() == QUIT {
+                quit(app);
+            }
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<Arc<remote::recipes::Recipes>>().running() > 0 {
+                    api.prevent_close();
+                    quit(window.app_handle());
+                }
             }
         })
         .manage(auto)
         .manage(sites)
         .manage(terms)
         .manage(Arc::new(remote::Remotes::default()))
+        .manage(Arc::new(remote::recipes::Recipes::default()))
         .manage(queues)
         .manage(ReverbServers(reverbs))
         .plugin(tauri_plugin_opener::init())
@@ -1509,6 +1652,16 @@ pub fn run() {
             remote_deploy_stop,
             remote_tail_start,
             remote_tail_stop,
+            recipes_list,
+            recipe_script,
+            recipe_form,
+            recipe_preflight,
+            recipe_start,
+            recipe_stop,
+            recipe_runs,
+            recipe_run,
+            recipe_suggest_project,
+            recipe_link_project,
             queue_workers,
             queue_log,
             queue_start,

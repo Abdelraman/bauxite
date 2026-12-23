@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, Project } from "./api";
-import { Check, ChevronDown, ChevronLeft, Cloud, Folder, Key, Logs, Pencil, Plus, Restart, Rocket, Search, TerminalIcon } from "./icons";
+import { Check, ChevronDown, ChevronLeft, Cloud, Steps, Folder, Key, Logs, Pencil, Plus, Restart, Rocket, Search, TerminalIcon } from "./icons";
 import { listen } from "@tauri-apps/api/event";
 import RemoteLinkForm from "./RemoteLinkForm";
+import { OpenRecipes } from "./recipeApi";
 import RemoteDeploy from "./RemoteDeploy";
 import RemoteFiles from "./RemoteFiles";
 import RemoteLogs from "./RemoteLogs";
@@ -85,6 +86,7 @@ export default function RemotePane({
   onConnected?: (on: boolean) => void;
 }) {
   const path = project?.path ?? "";
+  const openRecipes = useContext(OpenRecipes);
   const subs = project ? SUBS : SUBS.filter((t) => t.id === "terminal" || t.id === "files");
   const [servers, setServers] = useState<RemoteServer[] | null>(null);
   // Every saved server: the list itself on the Servers page; in a project, what can be linked.
@@ -581,6 +583,15 @@ export default function RemotePane({
       >
         <Pencil size={14} /> Edit…
       </button>
+      <button
+        role="menuitem"
+        onClick={() => {
+          setCtx(null);
+          openRecipes(ctx.server.id);
+        }}
+      >
+        <Steps size={14} /> Run recipe…
+      </button>
       {seen[ctx.server.id] ? (
         <>
           {current !== ctx.server.id && (
@@ -883,6 +894,9 @@ export default function RemotePane({
             </div>
           </div>
         </div>
+        <button type="button" className="btn small run-recipe" title={`Run a recipe on ${server.label}`} onClick={() => openRecipes(server.id)}>
+          <Steps size={14} /> Run recipe
+        </button>
         <div className="seg small" role="tablist">
           {tabs.map((t) => (
             <button key={t.id} role="tab" aria-selected={view === t.id} className={view === t.id ? "on" : ""} onClick={() => setSub(t.id)}>

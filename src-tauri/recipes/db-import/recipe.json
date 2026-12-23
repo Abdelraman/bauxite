@@ -1,0 +1,62 @@
+{
+  "id": "db-import",
+  "name": "Import a database",
+  "category": "deploy",
+  "os": [
+    "debian"
+  ],
+  "description": "Uploads a database dump from this computer (.sql, .sql.gz, .zip, .tar.gz, .bz2, .xz or .zst, up to 4 GB) and imports it into a MariaDB or MySQL database on the server, as root. Stops if the database already has tables, unless you choose to replace them.",
+  "options": [
+    {
+      "key": "db_name",
+      "label": "Database",
+      "type": "text",
+      "help": "The database to import into, e.g. dine_production. Letters, digits and _.",
+      "required": true
+    },
+    {
+      "key": "create_db",
+      "label": "Create it if it doesn't exist",
+      "type": "toggle",
+      "default": true,
+      "help": "On: creates the database (utf8mb4) when it isn't there yet. It's owned by root; give an app access to it with a user of its own (the Laravel recipe does).\nOff: the import stops if the database doesn't exist."
+    },
+    {
+      "key": "db_dump",
+      "label": "Database dump",
+      "type": "files",
+      "single": true,
+      "maxMB": 4096,
+      "help": "The database dump on this computer, picked every run and never stored by Bauxite. Up to 4 GB: plain .sql, or compressed (.sql.gz, .sql.bz2, .sql.xz, .sql.zst), or a .zip or .tar.gz holding one .sql file. The format is read from the file itself.\nIt's uploaded to a private temp folder on the server, removed after the run, and streamed into the database without unpacking it to disk. Statements that create or switch databases (CREATE DATABASE, USE) and DEFINER clauses are left out, so a dump from another server goes into this database; MySQL 8 collations (utf8mb4_0900_*) become utf8mb4_unicode_ci on a MariaDB that lacks them."
+    },
+    {
+      "key": "db_replace",
+      "label": "Replace existing tables",
+      "type": "toggle",
+      "default": false,
+      "help": "Off: the import stops, without changing anything, when the database already has tables.\nOn: DROPS THE DATABASE (every table, view, trigger and routine in it) and creates it again, empty, before importing. Its users and their access stay. Take a backup first on a live database.",
+      "danger": "1"
+    },
+    {
+      "key": "db_root_password",
+      "label": "MariaDB root password",
+      "type": "secret",
+      "help": "The root password set by the PHP + Nginx + MariaDB recipe; filled in automatically when that recipe ran on this server from Bauxite. Not needed when root logs in to MariaDB over the socket. Not written to the server.",
+      "optional": true
+    }
+  ],
+  "steps": [
+    {
+      "id": "check",
+      "title": "Check the server and the dump"
+    },
+    {
+      "id": "database",
+      "title": "Prepare the database"
+    },
+    {
+      "id": "import",
+      "title": "Import the dump"
+    }
+  ]
+}

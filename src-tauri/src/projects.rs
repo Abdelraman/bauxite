@@ -94,6 +94,19 @@ pub fn detect(dir: &Path) -> Kind {
     Kind::Unknown
 }
 
+/// The URL of the project's `origin`, from `.git/config`.
+pub fn origin(project: &Path) -> Option<String> {
+    let text = fs::read_to_string(project.join(".git/config")).ok()?;
+    let mut here = false;
+    text.lines().map(str::trim).find_map(|l| {
+        if l.starts_with('[') {
+            here = l == "[remote \"origin\"]";
+        }
+        let (k, v) = l.split_once('=')?;
+        (here && k.trim() == "url").then(|| v.trim().to_string())
+    })
+}
+
 pub fn scan(root: &Path) -> Result<Vec<Project>, String> {
     let entries = fs::read_dir(root).map_err(|e| format!("can't read {}: {e}", root.display()))?;
     let mut projects: Vec<Project> = entries

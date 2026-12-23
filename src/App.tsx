@@ -3,7 +3,7 @@ import BrandBanner from "./BrandBanner";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, Distro, Entry, errorText, Machine, OrbStatus, Settings } from "./api";
-import { Activity, Cloud, Folder, Gear, Grid, Mark, Plus, Refresh, Server, SidebarIcon, TerminalIcon, Trash } from "./icons";
+import { Activity, Cloud, Steps, Folder, Gear, Grid, Mark, Plus, Refresh, Server, SidebarIcon, TerminalIcon, Trash } from "./icons";
 import MacTerminal from "./MacTerminal";
 import ConfirmDelete from "./ConfirmDelete";
 import PasswordField, { DEFAULT_DB_PASSWORD, validPassword } from "./PasswordField";
@@ -17,6 +17,8 @@ import EnvToasts from "./EnvToasts";
 import { UpdateCard, useAppUpdate } from "./updates";
 import ServicesPage from "./ServicesPage";
 import ServersPage from "./ServersPage";
+import RecipesPage from "./RecipesPage";
+import { OpenRecipes, useRecipeRuns } from "./recipeApi";
 import Dashboard from "./Dashboard";
 import { applyZoom, terminalLineHeight, terminalSize, uiZoom } from "./zoom";
 import { RemoteColors } from "./remoteTheme";
@@ -24,7 +26,7 @@ import { useTheme } from "./theme";
 import "./App.css";
 import DialogClose from "./DialogClose";
 
-type Page = "dashboard" | "machines" | "projects" | "services" | "terminal" | "servers";
+type Page = "dashboard" | "machines" | "projects" | "services" | "terminal" | "servers" | "recipes";
 
 export default function App() {
   const [status, setStatus] = useState<OrbStatus | null>(null);
@@ -98,7 +100,7 @@ export default function App() {
 
   const projectsOpen = ready && !!running?.length;
   useEffect(() => {
-    if (running && !running.length && page !== "machines" && page !== "terminal" && page !== "servers") setPage("machines");
+    if (running && !running.length && page !== "machines" && page !== "terminal" && page !== "servers" && page !== "recipes") setPage("machines");
   }, [running, page]);
   // The machine Projects and Services work in: the managed one when it runs, else the first running one.
   const activeMachine =
@@ -167,12 +169,22 @@ export default function App() {
   const [termVisited, setTermVisited] = useState(false);
   // Mounted once opened, so its terminals keep running on other pages.
   const [serversVisited, setServersVisited] = useState(false);
+  // Mounted once opened, so a half-filled form survives a look at another page.
+  const [recipesVisited, setRecipesVisited] = useState(false);
+  const [recipeRequest, setRecipeRequest] = useState<{ serverId: string; n: number } | null>(null);
+  const recipeRunning = useRecipeRuns().some((r) => r.state === "running");
   const go = (p: Page) => {
     setSettingsOpen(false);
     setPage(p);
     if (p === "terminal") setTermVisited(true);
     if (p === "servers") setServersVisited(true);
+    if (p === "recipes") setRecipesVisited(true);
     if (p === "machines") setManaging(null);
+  };
+
+  const openRecipes = (serverId: string) => {
+    setRecipeRequest({ serverId, n: Date.now() });
+    go("recipes");
   };
 
   // ⌘⇧P: the sidebar's pages and Settings, in sidebar order.
@@ -192,6 +204,7 @@ export default function App() {
     { id: "terminal", label: "Terminal", icon: <TerminalIcon />, current: onPage("terminal"), run: () => go("terminal") },
     ...(projectsOpen ? [{ id: "services", label: "Services", icon: <Activity />, current: onPage("services"), run: () => go("services") }] : []),
     { id: "servers", label: "Servers", icon: <Cloud />, current: onPage("servers"), run: () => go("servers") },
+    { id: "recipes", label: "Recipes", icon: <Steps />, current: onPage("recipes"), run: () => go("recipes") },
     { id: "settings", label: "Settings", icon: <Gear />, keys: "⌘,", current: settingsOpen, run: () => setSettingsOpen(true) },
   ];
 
@@ -199,6 +212,7 @@ export default function App() {
   const side = useSidebar();
 
   return (
+    <OpenRecipes.Provider value={openRecipes}>
     <RemoteColors.Provider value={settings?.remoteColors ?? true}>
     <div className={`shell ${side.collapsed ? "side-collapsed" : ""} ${side.peek ? "side-peek" : ""}`}>
       {side.collapsed && <div className="side-hotzone" onMouseEnter={side.show} aria-hidden="true" />}
@@ -272,6 +286,14 @@ export default function App() {
           >
             <Cloud /> Servers
           </button>
+          <button
+            className={!settingsOpen && page === "recipes" ? "on" : ""}
+            title="Set up servers and deploy apps, step by step"
+            onClick={() => go("recipes")}
+          >
+            <Steps /> Recipes
+            {recipeRunning && <span className="nav-live" title="A recipe is running" />}
+          </button>
           {ready && running && !running.length && (
             <p className="nav-note">Start a machine to open Projects and Services.</p>
           )}
@@ -317,7 +339,10 @@ export default function App() {
           {serversVisited && (
             <ServersPage hidden={settingsOpen || page !== "servers"} fontSize={termPx} lineHeight={termLh} />
           )}
-          <div className="page-body" hidden={settingsOpen || page === "terminal" || page === "servers"}>
+          {recipesVisited && (
+            <RecipesPage hidden={settingsOpen || page !== "recipes"} fontSize={termPx} lineHeight={termLh} request={recipeRequest} />
+          )}
+          <div className="page-body" hidden={settingsOpen || page === "terminal" || page === "servers" || page === "recipes"}>
           {error && <div className="banner error">{error}</div>}
           {!status ? (
             <p className="muted">Looking for OrbStack…</p>
@@ -390,6 +415,7 @@ export default function App() {
       )}
     </div>
     </RemoteColors.Provider>
+    </OpenRecipes.Provider>
   );
 }
 

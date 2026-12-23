@@ -1,0 +1,45 @@
+{
+  "id": "php-update",
+  "name": "Update PHP to the latest patch",
+  "category": "maintain",
+  "os": [
+    "debian"
+  ],
+  "description": "Updates each installed PHP version to its newest patch release (e.g. 8.3.6 → 8.3.28) from Ondřej Surý's repository, the same one the PHP + Nginx + MariaDB recipe uses. PHP from Ubuntu's or Debian's own packages is switched to Ondřej's, and apt is pinned so it stays that way. Never installs a new PHP version (8.3 stays 8.3).",
+  "options": [
+    {
+      "key": "restart_workers",
+      "label": "Restart Supervisor programs",
+      "type": "toggle",
+      "default": true,
+      "help": "Restarts everything under Supervisor (queue workers, Horizon, Reverb, Octane), so these long-running PHP processes use the new PHP. Workers finish their current job first. PHP-FPM is always reloaded."
+    }
+  ],
+  "steps": [
+    {
+      "id": "check",
+      "title": "Check the installed PHP"
+    },
+    {
+      "id": "repo",
+      "title": "Use Ondřej Surý's PHP repository"
+    },
+    {
+      "id": "update",
+      "title": "Update PHP"
+    },
+    {
+      "id": "verify",
+      "title": "Check that PHP comes from Ondřej Surý's repository"
+    },
+    {
+      "id": "fpm",
+      "title": "Reload PHP-FPM"
+    },
+    {
+      "id": "workers",
+      "title": "Restart Supervisor programs",
+      "when": "restart_workers"
+    }
+  ]
+}

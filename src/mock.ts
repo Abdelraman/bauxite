@@ -1,6 +1,7 @@
 // Browser-only preview: fakes the Rust backend so the UI can be designed in a
 // normal browser (`npm run dev`, then open http://localhost:1420/?state=running).
 // ?state=missing | stopped | running   ?dark  ?empty (no machines)  ?stopped (machines stopped)
+import { recipeMock, trustMock } from "./mockRecipes";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
@@ -320,9 +321,13 @@ export function installMocks() {
           }
           return null;
         }
+        // ---- recipes (?recipe=fail, sudo, hostkey, down) ----
+        case "recipes_list": case "recipe_script": case "recipe_form": case "recipe_preflight": case "recipe_start":
+        case "recipe_stop": case "recipe_runs": case "recipe_run": case "recipe_suggest_project": case "recipe_link_project":
+          return recipeMock(cmd, args, emit, (id) => remoteServers.find((x) => x.id === id));
         // ---- remote servers (?noremote: none yet) ----
         case "remote_servers": return remoteServers;
-        case "remote_all_servers": return remoteServers.map((x) => ({ ...x, projects: ["/Users/you/www/dine"], waiting: [] }));
+        case "remote_all_servers": return remoteServers.map((x) => ({ ...x, projects: x.id === "srv-4" ? [] : ["/Users/you/www/dine"], waiting: [] }));
         case "remote_has_secret": return true;
         case "remote_ssh_config_hosts": return [{ alias: "shop-prod", host: "203.0.113.24", user: "forge", port: null, identityFile: "~/.ssh/forge" }];
         case "remote_default_steps": return ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", args.horizon ? "php artisan horizon:terminate" : "php artisan queue:restart", ...(args.octane ? ["php artisan octane:reload"] : [])];
@@ -335,7 +340,8 @@ export function installMocks() {
         case "remote_delete": return (remoteServers = remoteServers.filter((x) => x.id !== args.id));
         case "remote_test": await sleep(700); return { system: "Linux 6.8.0-49-generic", folderOk: true, folder: "/home/forge/shop" };
         case "remote_detect_os": return remoteServers;
-        case "remote_trust_host": case "remote_disconnect": return null;
+        case "remote_trust_host": trustMock(); return null;
+        case "remote_disconnect": return null;
         // Git access: HTTPS needing a token → key made → connected (?gitok: already fine).
         case "remote_git_access": await sleep(600); return gitMock();
         case "remote_git_create_key": await sleep(900); gitStage = Math.max(gitStage, 1); return gitMock();
@@ -538,7 +544,7 @@ export function installMocks() {
         }
         case "update_install": await sleep(1200); location.reload(); return null;
         case "update_releases_url": return "https://github.com/Abdelraman/bauxite-releases/releases";
-        case "update_restart_impact": return { terminals: termSeq ? 1 : 0, services: Object.values(workers).filter((w: any) => w.running).length };
+        case "update_restart_impact": return { recipes: 0, terminals: termSeq ? 1 : 0, services: Object.values(workers).filter((w: any) => w.running).length };
         case "settings_set_auto_config_cache": return (settings = { ...settings, autoConfigCache: args.on });
         case "settings_set_service_disabled": {
           const field = OPT_IN.includes(args.kind) ? "enabledServices" : "disabledServices";

@@ -61,8 +61,8 @@ export function useRestartToUpdate() {
   }, []);
 
   const start = useCallback(async () => {
-    const i = await api.updateRestartImpact().catch(() => ({ terminals: 0, services: 0 }));
-    if (i.terminals + i.services > 0) setImpact(i);
+    const i = await api.updateRestartImpact().catch(() => ({ terminals: 0, services: 0, recipes: 0 }));
+    if (i.terminals + i.services + i.recipes > 0) setImpact(i);
     else await install();
   }, [install]);
 
@@ -92,6 +92,7 @@ function RestartDialog({
   }, [busy, onCancel]);
 
   const parts = [
+    impact.recipes && `cut off ${impact.recipes === 1 ? "a running recipe, which can leave its server half set up" : `${impact.recipes} running recipes, which can leave their servers half set up`}`,
     impact.terminals && `close ${impact.terminals} terminal${impact.terminals === 1 ? "" : "s"}`,
     impact.services && `stop ${impact.services} running service${impact.services === 1 ? "" : "s"}`,
   ].filter(Boolean);

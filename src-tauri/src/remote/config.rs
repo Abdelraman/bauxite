@@ -420,6 +420,16 @@ pub fn delete_secret(account: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Accounts with a saved secret that start with `prefix`, without reading any (so macOS doesn't ask).
+pub fn accounts(prefix: &str) -> Vec<String> {
+    let slot = vault().lock().unwrap();
+    let all: Vec<String> = match slot.as_ref() {
+        Some(v) => v.keys().cloned().collect(),
+        None => vault_index().unwrap_or_default(),
+    };
+    all.into_iter().filter(|a| a.starts_with(prefix)).collect()
+}
+
 // ---- ~/.ssh/config ----
 
 /// A `Host` entry from `~/.ssh/config`, offered when adding a server.

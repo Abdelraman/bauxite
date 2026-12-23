@@ -25,6 +25,11 @@ See [PLAN.md](PLAN.md) for the roadmap.
   - nginx: `/etc/nginx/sites-available/bauxite` maps `<folder>.test` → `<folder>/public` (or the folder), with
     the machine's default PHP. Sites with their own nginx file keep priority. orb-dev's `wildcard.test` is disabled.
   - The card shows the whole chain as checks; Fix re-runs only the broken steps.
+- **Recipes**: set up a remote server (PHP + Nginx + MariaDB), deploy a Laravel app from GitHub, import a database dump, or
+  update PHP to its latest patch. From the sidebar, or **Run recipe** on a server. Remote Ubuntu/Debian servers only.
+  Every step and its script can be read first; steps run as root over their own SSH connection, can be stopped, and retry from
+  the one that failed. Passwords stay in the Keychain and are masked in the output; the GitHub token is never saved.
+  The scripts live in `src-tauri/recipes/`.
 
 ## Development
 
