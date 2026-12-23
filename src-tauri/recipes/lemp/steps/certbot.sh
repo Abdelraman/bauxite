@@ -1,7 +1,10 @@
+# @include nginx-site
 apt-get install -y certbot python3-certbot-nginx
 # the domain's DNS must already point at this server
-certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$LE_EMAIL" --redirect --keep-until-expiring
-# certbot edited the site for HTTPS; make sure Nginx still accepts it
+get_cert -m "$LE_EMAIL"
+conf="/etc/nginx/sites-available/$DOMAIN"
+# a site that can't be laid out but already has HTTPS is left serving as it is
+site_layout "$conf" https || grep -qE '^[[:space:]]*listen[^;#]*443' "$conf" || fail "The certificate is there, but the site wasn't moved to HTTPS"
 nginx -t
 systemctl reload nginx
 systemctl is-active --quiet nginx || { echo "Nginx isn't running" >&2; exit 1; }

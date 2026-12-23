@@ -1,37 +1,22 @@
 # @include laravel-vars
+# @include nginx-site
 [ -n "$DOMAIN" ] || fail "Fill in the domain"
 case "$DOMAIN" in *[!A-Za-z0-9.-]*) fail "The domain can only use letters, digits, . and -" ;; esac
 conf="/etc/nginx/sites-available/$DOMAIN"
 
-SITE_NAMES="$DOMAIN"
-case "$DOMAIN" in
-  www.*) ;;
-  *)
-    if [ -n "$WWW" ]; then
-      if getent ahosts "www.$DOMAIN" >/dev/null 2>&1; then
-        SITE_NAMES="$DOMAIN www.$DOMAIN"
-      else
-        echo "www.$DOMAIN has no DNS record, so the site answers to $DOMAIN only; add one (e.g. a CNAME to $DOMAIN) and run this again to serve www too" >&2
-      fi
-    fi
-    ;;
-esac
 resolve_runtime
 write_php_snippet
 if [ -e "$conf" ]; then
   # keep the rest of the site (e.g. the HTTPS lines certbot added), point it at this project
   sed -i -E "s#^([[:space:]]*root[[:space:]]+)[^;]+;#\1$APP_DIR/public;#" "$conf"
   use_php_snippet "$conf"
-  # server_name lines naming the domain (with or without www) answer to SITE_NAMES
-  d_re=$(printf '%s' "$DOMAIN" | sed 's/[.]/[.]/g')
-  sed -i -E "s#^([[:space:]]*server_name)[[:space:]]+(www[.])?$d_re([[:space:]]+(www[.])?$d_re)?[[:space:]]*;#\1 $SITE_NAMES;#" "$conf"
-  echo "Pointed the existing $conf at $APP_DIR/public ($SITE_NAMES)"
+  echo "Pointed the existing $conf at $APP_DIR/public"
 else
   cat > "$conf" <<NGINX
 server {
     listen 80;
     listen [::]:80;
-    server_name $SITE_NAMES;
+    server_name $DOMAIN;
     root $APP_DIR/public;
     index index.php;
     charset utf-8;
@@ -103,5 +88,7 @@ elif [ -e "$snip" ] || grep -qF "$inc" "$conf"; then
 fi
 ln -sf "$conf" "/etc/nginx/sites-enabled/$DOMAIN"
 nginx -t
+# a site laid out in a way this can't follow is still served as it is
+if site_layout "$conf" && [ -n "$WWW_NAME" ]; then echo "$WWW_NAME redirects to $DOMAIN"; fi
 systemctl reload nginx
-echo "$SITE_NAMES -> $APP_DIR/public"
+echo "$DOMAIN -> $APP_DIR/public"

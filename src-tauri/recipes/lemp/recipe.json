@@ -112,6 +112,14 @@
       "help": "e.g. shop.example.com, without http://."
     },
     {
+      "key": "www",
+      "label": "Redirect www.<domain> to <domain>",
+      "type": "toggle",
+      "default": true,
+      "when": "letsencrypt",
+      "help": "www.<domain> gets a permanent redirect to <domain>, on http and https. Only when www.<domain> has a DNS record; without one it's left out with a note. Ignored when the domain already starts with www."
+    },
+    {
       "key": "le_email",
       "label": "Let's Encrypt email",
       "type": "text",

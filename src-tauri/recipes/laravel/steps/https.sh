@@ -4,36 +4,24 @@ if [ -z "$NGINX" ] || [ -z "$DOMAIN" ]; then
   exit 0
 fi
 
-SITE_NAMES="$DOMAIN"
-case "$DOMAIN" in
-  www.*) ;;
-  *)
-    if [ -n "$WWW" ]; then
-      if getent ahosts "www.$DOMAIN" >/dev/null 2>&1; then
-        SITE_NAMES="$DOMAIN www.$DOMAIN"
-      else
-        echo "www.$DOMAIN has no DNS record, so the site answers to $DOMAIN only; add one (e.g. a CNAME to $DOMAIN) and run this again to serve www too" >&2
-      fi
-    fi
-    ;;
-esac
+# @include nginx-site
 command -v certbot >/dev/null || fail "HTTPS is on, but certbot isn't installed, so $DOMAIN is served over http only.
 Run the PHP + Nginx + MariaDB recipe with Let's Encrypt on for $DOMAIN, then this recipe again (or turn HTTPS off)."
 cert="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
-if [ -s "$cert" ]; then echo "Using the existing certificate for $DOMAIN"; else echo "Getting a certificate for $DOMAIN"; fi
 # certbot's account normally comes from the LEMP recipe; without one, register without an email
 reg=""
 find /etc/letsencrypt/accounts -name regr.json 2>/dev/null | grep -q . || reg="--register-unsafely-without-email"
-# reuses a certificate that isn't close to expiring and (re)adds the HTTPS lines to the site
-# --expand: a certificate for the domain alone gets www added (same name, same files)
-if ! certbot --nginx $(printf -- '-d %s ' $SITE_NAMES) --expand --non-interactive --agree-tos $reg --redirect --keep-until-expiring; then
+if ! get_cert $reg; then
   # certbot undoes its temporary changes, but the site must keep being served over http
   nginx -t && systemctl reload nginx
-  fail "certbot couldn't get a certificate for $SITE_NAMES, so it has no HTTPS site: https://$DOMAIN is answered by another site on this server, if it has one.
-Check that the DNS (A and AAAA records) of $SITE_NAMES points at this server only and port 80 is open.
+  fail "certbot couldn't get a certificate for $DOMAIN${WWW_NAME:+ and $WWW_NAME}, so its HTTPS wasn't set up or updated; without an HTTPS site, https://$DOMAIN is answered by another site on this server, if it has one.
+Check that the DNS (A and AAAA records) of $DOMAIN${WWW_NAME:+ and $WWW_NAME} points at this server only and port 80 is open.
 Behind Cloudflare's proxy (orange cloud), set the records to DNS only while certbot runs, then turn the proxy back on with SSL/TLS set to Full (strict).
 Then run this recipe again."
 fi
+conf="/etc/nginx/sites-available/$DOMAIN"
+# a site that can't be laid out but already has HTTPS is left serving as it is
+site_layout "$conf" https || grep -qE '^[[:space:]]*listen[^;#]*443' "$conf" || fail "The certificate is there, but the site wasn't moved to HTTPS"
 # names without an HTTPS site of their own (www., the server's IP, a domain not set up yet) would get the
 # first HTTPS site Nginx loaded, often another project's: a default HTTPS server refuses them instead
 dflt=/etc/nginx/sites-available/000-termy-default-ssl
@@ -84,4 +72,4 @@ if [ -z "$APP_URL" ] && [ -s "$cert" ]; then
     fi
   fi
 fi
-echo "https://$DOMAIN is live ($SITE_NAMES); certbot's timer renews the certificate"
+echo "https://$DOMAIN is live${WWW_NAME:+ ($WWW_NAME redirects to it)}; certbot's timer renews the certificate"

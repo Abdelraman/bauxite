@@ -1,3 +1,4 @@
+# @include nginx-site
 if [ -z "$DOMAIN" ] || [ -z "$LE_EMAIL" ]; then
   echo "Fill in the domain and the Let's Encrypt email" >&2
   exit 1
@@ -6,7 +7,7 @@ mkdir -p "/var/www/$DOMAIN/public"
 conf="/etc/nginx/sites-available/$DOMAIN"
 # keep an existing site (and the HTTPS lines certbot added to it) on re-runs
 if [ -e "$conf" ]; then
-  echo "$conf already exists, leaving it as is"
+  echo "$conf already exists, keeping it"
 else
   cat > "$conf" <<NGINX
 server {
@@ -33,4 +34,5 @@ NGINX
 fi
 ln -sf "$conf" "/etc/nginx/sites-enabled/$DOMAIN"
 nginx -t
+site_layout "$conf" || true
 systemctl reload nginx

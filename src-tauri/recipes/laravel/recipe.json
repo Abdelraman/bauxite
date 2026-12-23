@@ -289,7 +289,7 @@
       "label": "Create the Nginx site",
       "type": "toggle",
       "default": true,
-      "help": "Serves <project folder>/public for the domain, passing PHP to the runtime above (PHP-FPM or Octane). If a site for the domain exists (e.g. with HTTPS from certbot), only its root and PHP handler are changed."
+      "help": "Serves <project folder>/public for the domain, passing PHP to the runtime above (PHP-FPM or Octane). If a site for the domain exists (e.g. with HTTPS from certbot), its root, PHP handler and the redirects to the domain are changed; the rest is kept."
     },
     {
       "key": "domain",
@@ -300,11 +300,11 @@
     },
     {
       "key": "www",
-      "label": "Also serve www.<domain>",
+      "label": "Redirect www.<domain> to <domain>",
       "type": "toggle",
       "default": true,
       "when": "nginx",
-      "help": "The site also answers to www.<domain> (in server_name and on the HTTPS certificate). Only when www.<domain> has a DNS record (A, AAAA or CNAME, e.g. a CNAME to the domain): without one it's left out with a note, so the certificate doesn't fail. Ignored when the domain already starts with www.\nOff: the site answers to the domain only."
+      "help": "www.<domain> gets a permanent redirect to <domain>, on http and https (the HTTPS certificate covers it too), so it doesn't open another project on this server. Only when www.<domain> has a DNS record (A, AAAA or CNAME, e.g. a CNAME to the domain): without one it's left out with a note, so the certificate doesn't fail. Ignored when the domain already starts with www.\nOff: only the domain itself is set up."
     },
     {
       "key": "https",
