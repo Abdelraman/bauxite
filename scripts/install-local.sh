@@ -24,7 +24,7 @@ npx tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":fals
 APP=src-tauri/target/release/bundle/macos/Bauxite.app
 if [ -n "$IDENTITY" ]; then
   echo "Signing with $IDENTITY (one pass, no timestamp, not notarized)"
-  codesign --force --deep --options runtime --timestamp=none --sign "$IDENTITY" "$APP"
+  codesign --force --deep --options runtime --timestamp=none --entitlements src-tauri/Entitlements.plist --sign "$IDENTITY" "$APP"
 else
   echo "No Developer ID in the keychain: ad-hoc signature (the Keychain asks again after each build)"
 fi
