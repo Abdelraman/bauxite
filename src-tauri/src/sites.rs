@@ -266,7 +266,9 @@ server {
     root $site_root;
     index index.php index.html index.htm;
 
-    set $try_dir /;
+    # nginx only looks for a folder's index when try_files ends in a literal "/".
+    # Rust apps get a path that never exists, so "/" reaches the app.
+    set $try_dir "";
 #RUST{
     # php | probe (Cargo.toml, not classified yet) | app (Rust app with a port)
     set $rust_mode php;
@@ -284,13 +286,13 @@ server {
     set $rust_log "";
     if ($rust_mode != php) {
         set $rust_log 1;
-        set $try_dir "";
+        set $try_dir /.bauxite-none;
     }
     access_log /var/log/nginx/bauxite-rust.log bx_rust if=$rust_log;
 #}RUST
 
     location / {
-        try_files $uri $uri$try_dir @dynamic;
+        try_files $uri $uri$try_dir/ @dynamic;
     }
 
 #PHP{
