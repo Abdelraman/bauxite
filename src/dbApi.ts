@@ -26,6 +26,8 @@ export type DbStructure = {
 };
 /** NULL, text, text that was cut, or bytes as hex. */
 export type DbCell = null | string | { cut: string } | { bin: string; len: number };
+/** One value in a table: its column, and its row's primary key. */
+export type DbSpot = { database: string; table: string; column: string; key: [string, DbCell][] };
 export type DbFilter = { column: string; op: "=" | "!=" | ">" | "<" | ">=" | "<=" | "contains" | "starts" | "null" | "notnull"; value: string };
 export type DbBrowse = { database: string; table: string; page: number; sort: string | null; desc: boolean; search: string; filters: DbFilter[] };
 export type DbPage = { columns: DbColumn[]; rows: DbCell[][]; more: boolean; ms: number };
@@ -55,6 +57,10 @@ export const dbApi = (path: string, id: string) => ({
   tables: (database: string) => invoke<DbTable[]>("db_tables", { path, id, database }),
   structure: (database: string, table: string) => invoke<DbStructure>("db_structure", { path, id, database, table }),
   browse: (browse: DbBrowse) => invoke<DbPage>("db_browse", { path, id, browse }),
+  /** A value in full, to edit it. */
+  value: (spot: DbSpot) => invoke<string | null>("db_value", { path, id, spot }),
+  /** Changes one value if it's still `old`; gives back its row as it is now. */
+  edit: (spot: DbSpot, value: string | null, old: string | null) => invoke<DbCell[]>("db_edit", { path, id, spot, value, old }),
   /** Unless `confirmed`, gives back what needs confirming instead of running it. */
   run: (database: string, sql: string, confirmed: boolean) => invoke<DbRun>("db_run", { path, id, database, sql, confirmed }),
   stop: () => invoke<void>("db_stop", { path, id }),

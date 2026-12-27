@@ -35,6 +35,9 @@ export default function RemoteDatabase({ project, server, active, onHostKey }: P
   const [view, setView] = useState<View>("browse");
   const [seen, setSeen] = useState<View[]>([]);
   const [switching, setSwitching] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  /** Goes up to make the open table read its rows or structure again. */
+  const [fresh, setFresh] = useState(0);
   const seq = useRef(0);
 
   const connect = async (login: DbLogin) => {
@@ -93,6 +96,32 @@ export default function RemoteDatabase({ project, server, active, onHostKey }: P
     loadTables();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info?.user, info?.kind, database, !!info]);
+
+  /** Reads everything again: the databases, the tables and what's open. Filters, page and typed SQL stay. */
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setError(null);
+    try {
+      // the open session is reused, whoever is logged in
+      const i = await api.open({ kind: "auto" });
+      setInfo(i);
+      if (database && !i.databases.includes(database)) {
+        // it's gone: the new choice loads its own tables
+        setDatabase(i.database && i.databases.includes(i.database) ? i.database : i.databases[0] ?? "");
+      } else {
+        await loadTables();
+        setFresh((n) => n + 1);
+      }
+    } catch (e) {
+      const msg = errorText(e);
+      const hk = unknownHostKey(msg);
+      if (hk) onHostKey(hk.fingerprint, hk.algorithm, refresh);
+      else if (!onError(msg)) setError(msg);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => setSeen((s) => (s.includes(view) ? s : [...s, view])), [view]);
 
@@ -182,7 +211,6 @@ export default function RemoteDatabase({ project, server, active, onHostKey }: P
               <Search size={13} />
               <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a table" aria-label="Find a table" spellCheck={false} />
             </label>
-            <button className="btn small icon" title="Reload tables" aria-label="Reload tables" onClick={loadTables}><Refresh size={13} /></button>
           </div>
           <div className="db-tables">
             {!tables && <div className="db-wait"><span className="spinner" /></div>}
@@ -212,13 +240,17 @@ export default function RemoteDatabase({ project, server, active, onHostKey }: P
             {VIEWS.map(([id, label]) => (
               <button key={id} role="tab" aria-selected={view === id} className={view === id ? "on" : ""} onClick={() => setView(id)}>{label}</button>
             ))}
+            <span className="spacer" />
+            <button className={`btn small db-refresh ${refreshing ? "spinning" : ""}`} disabled={refreshing} aria-label="Refresh" title="Refresh: read the databases, tables and rows again" onClick={refresh}>
+              <Refresh size={13} /> <span>Refresh</span>
+            </button>
           </div>
           {error && <div className="banner error db-banner">{error}</div>}
-          {view === "browse" && (noTable || (current && <DbBrowse key={key} api={api} database={database} table={current} onError={onError} />))}
-          {view === "structure" && (noTable || (current && <DbStructure key={key} api={api} database={database} table={current.name} onError={onError} />))}
+          {view === "browse" && (noTable || (current && <DbBrowse key={key} api={api} database={database} table={current} fresh={fresh} writes={info.writes} onError={onError} />))}
+          {view === "structure" && (noTable || (current && <DbStructure key={key} api={api} database={database} table={current.name} fresh={fresh} onError={onError} />))}
           {seen.includes("sql") && (
             <div className="db-keep" hidden={view !== "sql"}>
-              <DbSql api={api} server={server} database={database} writes={info.writes} onError={onError} onChanged={loadTables} />
+              <DbSql api={api} server={server} database={database} writes={info.writes} onError={onError} onChanged={refresh} />
             </div>
           )}
           {seen.includes("transfer") && (

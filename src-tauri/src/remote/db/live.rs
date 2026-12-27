@@ -245,6 +245,31 @@ async fn db_live_dump() {
         let p = import(&broken, true, None, false).await.unwrap();
         assert!(p.error.as_deref().unwrap().starts_with("ERROR 1064"), "{p:?}");
 
+        // importing tells how far it is, and never goes back
+        let long = tmp.join("long.sql");
+        let mut noise = vec![0u8; 60 * 30_000];
+        getrandom::fill(&mut noise).unwrap();
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let rows: String = noise.chunks(30_000).map(|b| format!("INSERT INTO l SELECT SLEEP(0.05), '{}';\n", hex(b))).collect();
+        std::fs::write(&long, "CREATE TABLE l (id int, t text);\n".to_string() + &rows).unwrap();
+        for zipped in [false, true] {
+            let file = if zipped {
+                assert!(std::process::Command::new("gzip").arg("-1kf").arg(&long).status().unwrap().success());
+                tmp.join("long.sql.gz")
+            } else {
+                long.clone()
+            };
+            let size = std::fs::metadata(&file).unwrap().len();
+            let seen = Arc::new(Mutex::new(vec![]));
+            let q = Arc::clone(&seen);
+            let i = Import { database: "shop".into(), file, replace: true, backup_dir: None };
+            r.db_import(s.clone(), i, move |x| q.lock().unwrap().push(x)).await.unwrap();
+            assert_eq!(wait(&seen).await.error, None);
+            let at: Vec<_> = seen.lock().unwrap().iter().filter(|p| p.phase == "importing" && p.total > 0 && !p.done).map(|p| (p.transferred, p.total)).collect();
+            println!("{port} gz={zipped} size {size}: {at:?}");
+            assert!(at.len() > 2 && at.last().unwrap().0 == size && at.is_sorted() && at.iter().all(|p| p.1 == size && p.0 <= size), "{at:?}");
+        }
+
         // stopping ends the client on the server too
         let slow = tmp.join("slow.sql");
         std::fs::write(&slow, "CREATE TABLE s (id int);\n".to_string() + &"INSERT INTO s SELECT SLEEP(0.2);\n".repeat(200)).unwrap();
@@ -290,4 +315,68 @@ async fn db_live_root() {
     let r = remotes(&s).await;
     let e = r.db_open(&s, Login::Root { password: None }).await.unwrap_err();
     assert!(e.starts_with("DB_LOGIN|Access denied"), "{e}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn db_live_edit() {
+    let _one = ONE.lock().await;
+    for port in PORTS {
+        let mut s = server(port, "app");
+        s.project = "/p/shop".into();
+        let r = remotes(&s).await;
+        r.db_open(&s, Login::Env).await.unwrap();
+        let run = async |q: &str| {
+            let v = json(r.db_run(&s, "shop", q, true).await.unwrap());
+            for x in v["results"].as_array().unwrap() {
+                assert_eq!(x["error"], json(()), "{x}");
+            }
+            v["results"].as_array().unwrap().last().unwrap()["rows"].clone()
+        };
+        run("DROP TABLE IF EXISTS ed, nokey; CREATE TABLE ed (id bigint unsigned, k varchar(20), name varchar(20), d date, at datetime(3) NULL, t time, f float, dbl double, \
+             p decimal(8,2), st enum('new','paid') NOT NULL, j json, body longtext, up timestamp NULL ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id, k)); \
+             INSERT INTO ed (id,k,name,d,at,t,f,dbl,p,st,j,body) VALUES (18446744073709551615,'a''b','سارة','2026-01-23','2026-01-23 04:21:28.120','04:05:06',0.1,1.5e10,12.50,'new','{\"a\": 1}',REPEAT('ب',5000)), \
+             (18446744073709551614,'a''b','other','2026-01-23',NULL,NULL,0.3,1,1,'new',NULL,NULL); CREATE TABLE nokey (a int); INSERT INTO nokey VALUES (1)").await;
+        let page = async |extra: &str| {
+            let b: Browse = serde_json::from_str(&format!(r#"{{"database":"shop","table":"ed","sort":"id","desc":true{extra}}}"#)).unwrap();
+            json(r.db_browse(&s, b).await.unwrap())["rows"].clone()
+        };
+        let spot = |column: &str| serde_json::from_value::<super::edit::Spot>(serde_json::json!({"database":"shop","table":"ed","column":column,"key":[["id","18446744073709551615"],["k","a'b"]]})).unwrap();
+        let first = page("").await;
+        // the driver's two ways of reading give the same text
+        assert_eq!(page(r#","filters":[{"column":"st","op":"=","value":"new"}]"#).await, first);
+        assert_eq!((&first[0][3], &first[0][4], &first[0][5]), (&json("2026-01-23"), &json("2026-01-23 04:21:28.120"), &json("04:05:06")));
+
+        // each kind of value, from the text the grid shows
+        for (col, i, to) in [("name", 2, "O'Brien \"نور\""), ("d", 3, "2027-02-28"), ("at", 4, "2027-02-28 23:59:58.500"), ("t", 5, "10:11:12"), ("f", 6, "2.5"), ("dbl", 7, "3.25"), ("p", 8, "99.90"), ("st", 9, "paid")] {
+            let old = first[0][i].as_str().map(String::from);
+            let row = json(r.db_edit(&s, spot(col), Some(to.into()), old).await.unwrap_or_else(|e| panic!("{port} {col}: {e}")));
+            assert_eq!(row[i], to, "{col}");
+            assert_ne!(row[12], json(()), "updated by the database");
+        }
+        let body = r.db_value(&s, spot("body")).await.unwrap();
+        assert_eq!(body.as_ref().unwrap().chars().count(), 5000);
+        assert_eq!(json(r.db_edit(&s, spot("body"), None, body).await.unwrap())[11], json(()));
+        let j = r.db_value(&s, spot("j")).await.unwrap();
+        assert!(r.db_edit(&s, spot("j"), Some("{nope".into()), j.clone()).await.is_err());
+        assert!(json(r.db_edit(&s, spot("j"), Some(r#"{"b": [1, 2]}"#.into()), j).await.unwrap())[10].as_str().unwrap().contains("[1, 2]"));
+
+        // refused, and nothing changed
+        let before = page("").await;
+        for (col, i, to) in [("name", 2, Some("x".repeat(21))), ("d", 3, Some("2026-02-31".into())), ("p", 8, Some("12abc".into())), ("st", 9, Some("gone".into())), ("st", 9, None), ("id", 0, Some("1".into()))] {
+            let old = before[0][i].as_str().map(String::from);
+            let e = r.db_edit(&s, spot(col), to, old).await.unwrap_err();
+            println!("{port} {col}: {e}");
+        }
+        assert!(r.db_edit(&s, spot("name"), Some("mine".into()), Some("stale".into())).await.unwrap_err().starts_with("Someone changed"));
+        assert_eq!(page("").await, before);
+        assert_eq!(before[1], first[1], "the row with nearly the same id is as it was");
+        let nokey = super::edit::Spot { table: "nokey".into(), column: "a".into(), ..spot("a") };
+        assert!(r.db_edit(&s, nokey, Some("2".into()), Some("1".into())).await.unwrap_err().contains("no primary key"));
+        r.db_set_writes(&s, false).await.unwrap();
+        assert!(r.db_edit(&s, spot("name"), Some("x".into()), None).await.unwrap_err().contains("read-only"));
+        r.db_set_writes(&s, true).await.unwrap();
+        run("DROP TABLE ed, nokey").await;
+        println!("{port} ok");
+    }
 }

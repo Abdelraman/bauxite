@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "./api";
-import { DbApi, DbFilter, DbPage, DbTable } from "./dbApi";
-import DbGrid from "./DbGrid";
-import { ChevronLeft, ChevronRight, Close, Plus, Refresh, Search } from "./icons";
+import { DbApi, DbCell, DbFilter, DbPage, DbTable } from "./dbApi";
+import DbGrid, { GridEdit } from "./DbGrid";
+import { ChevronLeft, ChevronRight, Close, Plus, Search } from "./icons";
 
 const OPS: [DbFilter["op"], string][] = [
   ["=", "is"], ["!=", "is not"], ["contains", "contains"], ["starts", "starts with"],
@@ -10,10 +10,10 @@ const OPS: [DbFilter["op"], string][] = [
 ];
 const bare = (op: DbFilter["op"]) => op === "null" || op === "notnull";
 
-type Props = { api: DbApi; database: string; table: DbTable; onError: (e: string) => boolean };
+type Props = { api: DbApi; database: string; table: DbTable; fresh: number; writes: boolean; onError: (e: string) => boolean };
 
 /** A table's rows: pages, sorting, filters and search. Mounted afresh for each table. */
-export default function DbBrowse({ api, database, table, onError }: Props) {
+export default function DbBrowse({ api, database, table, fresh, writes, onError }: Props) {
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ column: string; desc: boolean } | null>(null);
   const [typed, setTyped] = useState("");
@@ -25,7 +25,6 @@ export default function DbBrowse({ api, database, table, onError }: Props) {
   const [data, setData] = useState<DbPage | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [again, setAgain] = useState(0);
   const seq = useRef(0);
   const picker = useRef<HTMLDivElement>(null);
 
@@ -53,7 +52,7 @@ export default function DbBrowse({ api, database, table, onError }: Props) {
       })
       .finally(() => n === seq.current && setBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, sort, search, filters, again]);
+  }, [page, sort, search, filters, fresh]);
 
   useEffect(() => {
     if (!picking) return;
@@ -71,6 +70,31 @@ export default function DbBrowse({ api, database, table, onError }: Props) {
     if (!draft) return;
     change([...filters, draft]);
     setDraft(null);
+  };
+  const keyed = cols.some((c) => c.key === "PRI");
+  const spot = (row: number, i: number) => ({
+    database,
+    table: table.name,
+    column: cols[i].name,
+    key: cols.flatMap((c, n): [string, DbCell][] => (c.key === "PRI" ? [[c.name, data!.rows[row][n]]] : [])),
+  });
+  const edit: GridEdit = {
+    on: writes && keyed && !busy,
+    why: !keyed ? (table.view ? "A view's values can't be changed here." : "This table has no primary key, so its values can only be changed from SQL.") : writes ? null : "Read-only. Choose Allow changes to edit it.",
+    fixed: (i) => {
+      const c = cols[i];
+      if (c.key === "PRI") return "The primary key can only be changed from SQL.";
+      if (/VIRTUAL|STORED|PERSISTENT/.test(c.extra)) return "The database computes this value.";
+      return /blob|binary|bit|geometry|point|polygon|linestring|multi/.test(c.type) ? "Binary values can't be changed here." : null;
+    },
+    nullable: (i) => cols[i].null,
+    load: (row, i) => api.value(spot(row, i)),
+    save: async (row, i, value, old) => {
+      const n = seq.current;
+      const now = await api.edit(spot(row, i), value, old);
+      // unless other rows were read meanwhile
+      if (n === seq.current) setData((d) => d && { ...d, rows: d.rows.map((r, x) => (x === row ? now : r)) });
+    },
   };
   const narrowed = !!search || filters.length > 0;
 
@@ -124,9 +148,6 @@ export default function DbBrowse({ api, database, table, onError }: Props) {
             </div>
           )}
         </div>
-        <button className="btn small icon" title="Reload" aria-label="Reload" onClick={() => setAgain((n) => n + 1)}>
-          <Refresh size={14} />
-        </button>
       </div>
       {draft && (
         <form
@@ -166,6 +187,8 @@ export default function DbBrowse({ api, database, table, onError }: Props) {
       {data ? (
         <div className={`db-rows ${busy ? "busy" : ""}`}>
           <DbGrid
+            key={seq.current}
+            edit={edit}
             columns={cols.map((c) => c.name)}
             types={cols.map((c) => c.type)}
             rows={data.rows}

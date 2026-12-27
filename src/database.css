@@ -40,11 +40,12 @@
 .db-main, .db-view, .db-keep, .db-rows { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .db-view, .db-keep, .db-rows { flex: 1; }
 .db-main { overflow: hidden; }
-.db-tabs { display: flex; gap: 18px; padding: 0 14px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
-.db-tabs button { all: unset; cursor: pointer; padding: 10px 0 8px; font-size: 13px; font-weight: 550; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
-.db-tabs button:hover { color: var(--ink); }
-.db-tabs button.on { color: var(--ink); border-color: var(--red); }
-.db-tabs button:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.db-tabs { container: db-tabs / inline-size; display: flex; gap: 18px; padding: 0 14px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.db-tabs button[role="tab"] { all: unset; cursor: pointer; padding: 10px 0 8px; font-size: 13px; font-weight: 550; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
+.db-tabs button[role="tab"]:hover { color: var(--ink); }
+.db-tabs button[role="tab"].on { color: var(--ink); border-color: var(--red); }
+.db-tabs button[role="tab"]:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.db-refresh { align-self: center; flex-shrink: 0; }
 .db-tools { display: flex; align-items: center; gap: 8px; padding: 9px 12px; flex-shrink: 0; }
 .db-tools .btn.small { height: 28px; }
 .db-banner { margin: 10px 12px; flex-shrink: 0; }
@@ -156,3 +157,38 @@
   .remote-bar > .run-recipe > span { display: none; }
   .remote-bar > .seg button:not(.on) > span { display: none; }
 }
+@container db-tabs (max-width: 470px) {
+  .db-refresh > span { display: none; }
+}
+
+/* ---------- editing in the cells ---------- */
+.db-rows .db-grid td.can { cursor: text; }
+.db-rows .db-grid tbody td.can:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.db-grid td.just-saved { animation: db-saved 1.2s ease-out; }
+@keyframes db-saved { from { background: color-mix(in srgb, var(--green) 32%, transparent); } }
+.db-grid td.editing { max-width: none; padding: 2px 4px; overflow: visible; background: var(--paper); }
+.db-edit { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; box-shadow: 0 0 0 1.5px var(--red), 0 0 0 4px color-mix(in srgb, var(--red) 16%, transparent); background: var(--paper); }
+.db-edit :is(input, select) { min-width: 0; height: 24px; padding: 0 6px; border: 0; background: transparent; font-size: 13px; font-variant-numeric: tabular-nums; }
+.db-edit :is(input, select):focus { box-shadow: none; }
+.db-edit button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.db-edit button.null { padding: 0 6px; }
+.db-edit button.ok { color: #fff; background: var(--green); }
+.db-edit button:hover:not(:disabled, .ok) { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.db-edit button:disabled { opacity: 0.5; cursor: default; }
+:is(.db-edit, .db-cal) button:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+.db-under { position: fixed; z-index: 45; display: grid; justify-items: start; gap: 6px; }
+.db-edit-error { max-width: 340px; padding: 8px 11px; border-radius: 9px; font-size: 12.5px; overflow-wrap: anywhere; color: var(--red-text); background: var(--red-wash); border: 1px solid color-mix(in srgb, var(--red) 35%, var(--paper)); box-shadow: 0 10px 26px -12px rgba(27, 27, 24, 0.4); }
+.db-cal { width: 252px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 13px; background: var(--paper); box-shadow: 0 18px 44px -14px rgba(27, 27, 24, 0.45); font-variant-numeric: tabular-nums; }
+.db-cal button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; height: 28px; border-radius: 7px; font-size: 13px; }
+.db-cal button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.db-cal-head { display: grid; grid-template-columns: 28px 1fr 28px; align-items: center; text-align: center; font-size: 13.5px; }
+.db-cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 6px 0 10px; text-align: center; }
+.db-cal-days span { padding: 3px 0; font-size: 11.5px; color: var(--muted); }
+.db-cal-days button.out { color: color-mix(in srgb, var(--muted) 65%, transparent); }
+.db-cal-days button.today { font-weight: 700; color: var(--red-text); }
+.db-cal-days button.on { font-weight: 600; color: #fff; background: #df2419; }
+.db-cal-foot { display: flex; align-items: center; gap: 5px; }
+.db-cal-foot select { min-width: 0; height: 28px; padding: 0 4px; font-size: 13px; }
+.db-cal-foot button { margin-left: auto; padding: 0 10px; font-weight: 550; border: 1px solid var(--line-strong); }
+.db-cell textarea { width: 100%; height: 260px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--side); color: var(--ink); font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+.db-cell textarea:focus { outline: none; border-color: var(--red); }

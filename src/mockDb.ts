@@ -10,7 +10,7 @@ const past = ["SELECT COUNT(*) FROM orders WHERE status = 'pending'", "SHOW TABL
 
 const col = (name: string, type: string, extra: object = {}) => ({ name, type, null: false, default: null, key: "", extra: "", ...extra });
 const cols = [
-  col("id", "bigint unsigned", { key: "PRI", extra: "auto_increment" }), col("customer", "varchar(255)"), col("status", "varchar(32)", { default: "pending", key: "MUL" }),
+  col("id", "bigint unsigned", { key: "PRI", extra: "auto_increment" }), col("customer", "varchar(255)"), col("status", "enum('pending','paid','refunded')", { default: "pending", key: "MUL" }),
   col("total", "decimal(10,2)", { default: "0.00" }), col("coupon", "varchar(64)", { null: true }), col("meta", "json", { null: true }), col("token", "binary(16)"), col("created_at", "timestamp", { null: true, key: "MUL" }),
 ];
 const names = ["Mona Adel", "Karim Samy", "سارة محمود", "Omar Nabil", "Laila Hassan", "يوسف علي", "Nour Tarek"];
@@ -36,7 +36,7 @@ export async function dbMock(cmd: string, args: any, emit: (e: string, p: unknow
       return { user, kind: root ? "root" : l.kind === "custom" ? "custom" : "env", database: root ? null : "shop_production", databases: root ? ["blog", "mysql", "shop_production"] : ["shop_production"], version: "10.11.19-MariaDB", writes: writes[key] };
     }
     case "db_set_writes": writes[key] = args.on; return null;
-    case "db_tables": return mode === "empty" ? [] : tables;
+    case "db_tables": tables[4].rows = Number(tables[4].rows) + 1000; return mode === "empty" ? [] : tables;
     case "db_structure": return { columns: cols, indexes: [{ name: "PRIMARY", unique: true, columns: ["id"] }, { name: "orders_status_created_at_index", unique: false, columns: ["status", "created_at"] }], foreignKeys: [{ name: "orders_customer_id_foreign", columns: ["customer_id"], table: "customers", references: ["id"] }] };
     case "db_browse": {
       const b = args.browse;
@@ -44,6 +44,13 @@ export async function dbMock(cmd: string, args: any, emit: (e: string, p: unknow
       for (const f of b.filters) r = r.filter((x) => { const v = x[cols.findIndex((c) => c.name === f.column)]; return f.op === "null" ? v === null : f.op === "=" ? v === f.value : true; });
       if (b.sort) { const i = cols.findIndex((c) => c.name === b.sort); r = [...r].sort((x, y) => String(x[i]).localeCompare(String(y[i])) * (b.desc ? -1 : 1)); }
       return { columns: cols, rows: r.slice(b.page * 100, b.page * 100 + 100), more: r.length > b.page * 100 + 100, ms: 12 };
+    }
+    case "db_value": { const r = rows.find((x) => x[0] === args.spot.key[0][1])!; const v = r[cols.findIndex((c) => c.name === args.spot.column)]; return v && typeof v === "object" && "cut" in v ? v.cut + "…the rest" : v; }
+    case "db_edit": {
+      const r = rows.find((x) => x[0] === args.spot.key[0][1])!;
+      if (args.value === "bad") throw "Data too long for column 'customer' at row 1";
+      r[cols.findIndex((c) => c.name === args.spot.column)] = args.value;
+      return [...r];
     }
     case "db_run": {
       const s: string = args.sql.trim();
@@ -65,11 +72,11 @@ export async function dbMock(cmd: string, args: any, emit: (e: string, p: unknow
       stop = false;
       const kind = cmd.slice(3);
       const p = { serverId: args.id, project: server?.project ?? "", kind, phase: "exporting", transferred: 0, total: 0, file: null as string | null, done: false, stopped: false, error: null as string | null };
-      const phases = kind === "export" ? [["exporting", 0]] : [...(args.import.backupDir ? [["backup", 0]] : []), ["uploading", 48e6], ["importing", 0]];
+      const phases = kind === "export" ? [["exporting", 0]] : [...(args.import.backupDir ? [["backup", 0]] : []), ["uploading", 48e6], ["importing", 48e6]];
       (async () => {
         for (const [phase, total] of phases as [string, number][])
           for (let i = 0; i <= 14 && !stop; i++) {
-            await emit("db-transfer", { ...p, phase, total, transferred: phase === "importing" ? 0 : (48e6 / 14) * i });
+            await emit("db-transfer", { ...p, phase, total, transferred: (48e6 / 14) * i });
             p.phase = phase;
             if (phase === "backup") p.file = "/Users/you/Downloads/shop_production-before-import.sql.gz";
             await sleep(120);

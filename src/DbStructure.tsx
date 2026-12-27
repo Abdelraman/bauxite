@@ -5,11 +5,12 @@ import { DbApi, DbStructure as Structure } from "./dbApi";
 const KEYS: Record<string, string> = { PRI: "Primary", UNI: "Unique", MUL: "Index" };
 
 /** A table's columns, indexes and foreign keys. Mounted afresh for each table. */
-export default function DbStructure({ api, database, table, onError }: { api: DbApi; database: string; table: string; onError: (e: string) => boolean }) {
+export default function DbStructure({ api, database, table, fresh, onError }: { api: DbApi; database: string; table: string; fresh: number; onError: (e: string) => boolean }) {
   const [s, setS] = useState<Structure | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
+    setError(null);
     api
       .structure(database, table)
       .then((x) => live && setS(x))
@@ -18,7 +19,7 @@ export default function DbStructure({ api, database, table, onError }: { api: Db
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fresh]);
   if (error) return <div className="banner error db-banner">{error}</div>;
   if (!s) return <div className="db-wait"><span className="spinner" /></div>;
   return (

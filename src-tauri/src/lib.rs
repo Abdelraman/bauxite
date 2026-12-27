@@ -936,6 +936,28 @@ async fn db_browse(app: AppHandle, remotes: RemotesState<'_>, path: String, id: 
     remotes.db_browse(&s, browse).await
 }
 
+/// A value in full, to edit it.
+#[tauri::command]
+async fn db_value(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, spot: remote::db::edit::Spot) -> Result<Option<String>, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_value(&s, spot).await
+}
+
+/// Changes one value, if it's still `old`; gives back its row.
+#[tauri::command]
+async fn db_edit(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    path: String,
+    id: String,
+    spot: remote::db::edit::Spot,
+    value: Option<String>,
+    old: Option<String>,
+) -> Result<Vec<remote::db::query::Cell>, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_edit(&s, spot, value, old).await
+}
+
 /// Runs SQL, unless something in it needs confirming first (then only says what).
 #[tauri::command]
 async fn db_run(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, database: String, sql: String, confirmed: bool) -> Result<remote::db::query::RunResult, String> {
@@ -1867,6 +1889,8 @@ pub fn run() {
             db_tables,
             db_structure,
             db_browse,
+            db_value,
+            db_edit,
             db_run,
             db_stop,
             db_history,

@@ -198,7 +198,7 @@ function Status({ p, onStop }: { p: Progress; onStop: () => void }) {
   return (
     <div className="db-progress">
       <div>
-        <strong>{PHASE[p.phase]}</strong>
+        <strong>{p.phase === "importing" && share === 1 ? "Finishing on the server" : PHASE[p.phase]}</strong>
         <span>{share !== null ? `${Math.floor(share * 100)}%, ${formatBytes(p.transferred)} of ${formatBytes(p.total)}` : p.transferred > 0 ? formatBytes(p.transferred) : ""}</span>
         <button className="btn small" onClick={onStop}><Stop size={13} /> Stop</button>
       </div>

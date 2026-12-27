@@ -327,7 +327,7 @@ export function installMocks() {
         case "recipe_stop": case "recipe_runs": case "recipe_run": case "recipe_suggest_project": case "recipe_link_project":
           return recipeMock(cmd, args, emit, (id) => remoteServers.find((x) => x.id === id));
         // ---- databases (?db=login, slow, empty) ----
-        case "db_open": case "db_set_writes": case "db_tables": case "db_structure": case "db_browse": case "db_run":
+        case "db_open": case "db_set_writes": case "db_tables": case "db_structure": case "db_browse": case "db_run": case "db_value": case "db_edit":
         case "db_stop": case "db_history": case "db_export": case "db_import": case "db_transfer_stop":
           return dbMock(cmd, args, emit, remoteServers.find((x) => x.id === args.id));
         // ---- remote servers (?noremote: none yet) ----

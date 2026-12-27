@@ -32,7 +32,7 @@ See [PLAN.md](PLAN.md) for the roadmap.
   The scripts live in `src-tauri/recipes/`.
 - **Database** (a tab on every remote server): the server's MariaDB or MySQL over its SSH connection, with nothing installed there.
   It logs in with the project's own `.env`, or as root or another user (saved in the Keychain). Browse, search and filter tables,
-  see their structure, run SQL, and export or import dumps. Production-looking servers start read-only until you choose
+  change values in place, see their structure, run SQL, and export or import dumps. Production-looking servers start read-only until you choose
   Allow changes; statements like `DROP` or a `DELETE` without `WHERE` always ask first.
 
 ## Development

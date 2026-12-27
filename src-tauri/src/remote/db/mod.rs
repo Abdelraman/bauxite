@@ -1,6 +1,7 @@
 //! The Database tab: a server's MariaDB or MySQL, reached through its SSH connection.
 
 pub mod dump;
+pub mod edit;
 pub mod guard;
 pub mod history;
 pub mod login;

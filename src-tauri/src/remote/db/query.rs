@@ -4,6 +4,7 @@ use super::super::config::RemoteServer;
 use super::super::conn::{Conn as Ssh, Remotes};
 use super::guard;
 use super::session::Session;
+use mysql_async::consts::ColumnType;
 use mysql_async::prelude::*;
 use mysql_async::{Conn, Error, Params, Row, Value};
 use serde::{Deserialize, Serialize};
@@ -29,7 +30,17 @@ pub enum Cell {
 }
 
 fn cell(v: Value) -> Cell {
-    let pad = |us: u32| if us > 0 { format!(".{us:06}") } else { String::new() };
+    cell_as(v, false, None)
+}
+
+/// `date`: the column has no time. `digits`: its fractions of a second, when known. The
+/// two ways the driver reads rows then give the same text.
+fn cell_as(v: Value, date: bool, digits: Option<usize>) -> Cell {
+    let pad = |us: u32| match digits {
+        Some(n @ 1..=6) => format!(".{}", &format!("{us:06}")[..n]),
+        _ if us > 0 => format!(".{us:06}"),
+        _ => String::new(),
+    };
     match v {
         Value::NULL => Cell::Null,
         Value::Bytes(b) => match String::from_utf8(b) {
@@ -45,6 +56,7 @@ fn cell(v: Value) -> Cell {
         Value::UInt(n) => Cell::Text(n.to_string()),
         Value::Float(n) => Cell::Text(n.to_string()),
         Value::Double(n) => Cell::Text(n.to_string()),
+        Value::Date(y, m, d, ..) if date => Cell::Text(format!("{y:04}-{m:02}-{d:02}")),
         Value::Date(y, m, d, h, i, s, us) => Cell::Text(format!("{y:04}-{m:02}-{d:02} {h:02}:{i:02}:{s:02}{}", pad(us))),
         Value::Time(neg, d, h, i, s, us) => Cell::Text(format!("{}{:02}:{i:02}:{s:02}{}", if neg { "-" } else { "" }, d * 24 + h as u32, pad(us))),
     }
@@ -54,8 +66,9 @@ fn bin(b: &[u8]) -> Cell {
     Cell::Bin { bin: b.iter().take(32).map(|x| format!("{x:02x}")).collect(), len: b.len() }
 }
 
-fn cells(row: Row) -> Vec<Cell> {
-    row.unwrap_raw().into_iter().map(|v| cell(v.unwrap_or(Value::NULL))).collect()
+pub(super) fn cells(row: Row) -> Vec<Cell> {
+    let kinds: Vec<_> = row.columns_ref().iter().map(|c| (c.column_type() == ColumnType::MYSQL_TYPE_DATE, Some(c.decimals() as usize))).collect();
+    row.unwrap_raw().into_iter().zip(kinds).map(|(v, (date, digits))| cell_as(v.unwrap_or(Value::NULL), date, digits)).collect()
 }
 
 /// Rows as text, whatever their types (the driver's own conversions panic on surprises).
@@ -92,13 +105,13 @@ pub struct Table {
 
 #[derive(Debug, Serialize)]
 pub struct Column {
-    name: String,
-    r#type: String,
-    null: bool,
-    default: Option<String>,
+    pub(super) name: String,
+    pub(super) r#type: String,
+    pub(super) null: bool,
+    pub(super) default: Option<String>,
     /// `PRI`, `UNI`, `MUL` or empty.
-    key: String,
-    extra: String,
+    pub(super) key: String,
+    pub(super) extra: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -158,8 +171,17 @@ fn like(v: &str) -> String {
     v.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }
 
-fn is_binary(c: &Column) -> bool {
+pub(super) fn is_binary(c: &Column) -> bool {
     ["blob", "binary", "bit", "geometry", "point", "polygon", "linestring", "multi"].iter().any(|t| c.r#type.contains(t))
+}
+
+/// Every column, long values cut on the server: one past the limit, so the cut shows.
+pub(super) fn select_list(cols: &[Column]) -> String {
+    let one = |c: &Column| {
+        let n = ident(&c.name);
+        if ["text", "blob", "json"].iter().any(|t| c.r#type.contains(t)) { format!("LEFT({n}, {}) AS {n}", MAX_CELL + 1) } else { n }
+    };
+    cols.iter().map(one).collect::<Vec<_>>().join(", ")
 }
 
 /// The SELECT for a page, and its values. Names are checked against the table's columns.
@@ -185,14 +207,7 @@ fn browse_sql(b: &Browse, cols: &[Column]) -> Result<(String, Vec<Value>), Strin
         params.extend(any.iter().map(|_| Value::from(format!("%{}%", like(&b.search)))));
         wheres.push(if any.is_empty() { "FALSE".into() } else { format!("({})", any.join(" OR ")) });
     }
-    // long values are cut on the server, one past the limit so the cut shows
-    let list: Vec<_> = cols
-        .iter()
-        .map(|c| {
-            let n = ident(&c.name);
-            if ["text", "blob", "json"].iter().any(|t| c.r#type.contains(t)) { format!("LEFT({n}, {}) AS {n}", MAX_CELL + 1) } else { n }
-        })
-        .collect();
+    let list = select_list(cols);
     let dir = if b.desc { " DESC" } else { "" };
     let mut order: Vec<String> = vec![];
     if let Some(s) = &b.sort {
@@ -200,7 +215,7 @@ fn browse_sql(b: &Browse, cols: &[Column]) -> Result<(String, Vec<Value>), Strin
     }
     // the key settles ties, so pages don't overlap
     order.extend(cols.iter().filter(|c| c.key == "PRI" && Some(&c.name) != b.sort.as_ref()).map(|c| ident(&c.name)));
-    let mut sql = format!("SELECT {} FROM {}.{}", list.join(", "), ident(&b.database), ident(&b.table));
+    let mut sql = format!("SELECT {} FROM {}.{}", list, ident(&b.database), ident(&b.table));
     if !wheres.is_empty() {
         sql += &format!(" WHERE {}", wheres.join(" AND "));
     }
@@ -213,7 +228,7 @@ fn browse_sql(b: &Browse, cols: &[Column]) -> Result<(String, Vec<Value>), Strin
     Ok((sql, params))
 }
 
-async fn columns(c: &mut Conn, db: &str, table: &str) -> Result<Vec<Column>, Error> {
+pub(super) async fn columns(c: &mut Conn, db: &str, table: &str) -> Result<Vec<Column>, Error> {
     let rows = strings(
         c,
         "SELECT column_name, column_type, is_nullable, column_default, column_key, extra FROM information_schema.columns \

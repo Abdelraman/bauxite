@@ -33,6 +33,8 @@ pub struct Session {
     writes: AtomicBool,
     browse: tokio::sync::Mutex<Option<Conn>>,
     pub(super) sql: tokio::sync::Mutex<Option<Conn>>,
+    /// Changes made in the cells.
+    pub(super) edit: tokio::sync::Mutex<Option<Conn>>,
     /// The database's id for the connection running the user's SQL (0: nothing runs).
     pub(super) running: AtomicU32,
     pub(super) stopped: AtomicBool,
@@ -237,6 +239,7 @@ impl Remotes {
             writes: AtomicBool::new(!risky(s)),
             browse: Default::default(),
             sql: Default::default(),
+            edit: Default::default(),
             running: Default::default(),
             stopped: Default::default(),
         });
@@ -250,7 +253,10 @@ impl Remotes {
     pub async fn db_set_writes(&self, s: &RemoteServer, on: bool) -> Result<(), String> {
         let session = self.db_get(s).ok_or_else(|| format!("{LOGIN}|"))?;
         let mut sql = session.sql.try_lock().map_err(|_| "Stop the running query first")?;
+        // waits for a value being saved
+        let mut edit = session.edit.lock().await;
         session.writes.store(on, Ordering::SeqCst);
+        edit.take();
         if let Some(c) = sql.take() {
             let _ = tokio::time::timeout(Duration::from_secs(3), c.disconnect()).await;
         }

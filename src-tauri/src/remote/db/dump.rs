@@ -99,6 +99,23 @@ fn export_script(session: &Session, database: &str, tables: &[String]) -> String
     )
 }
 
+/// Reads the dump (instead of the shared script's `read_raw`) while telling, on the script's
+/// own stdout, how far into the file it is. A zip comes in through a pipe and tells nothing.
+const READ_RAW: &str = r#"
+read_raw() {
+  [ $# -gt 0 ] || { cat; return; }
+  local tell r=0
+  exec 8<"$1"
+  ( while sleep 0.5; do
+      while read -r k v; do if [ "$k" = pos: ]; then echo "$v"; fi; done < /proc/self/fdinfo/8 || exit 0
+    done ) >&3 2>/dev/null &
+  tell=$!
+  cat <&8 3>&- || r=$?
+  kill $tell 2>/dev/null || true
+  [ $r != 0 ] || stat -Lc %s "$1" >&3
+  return $r
+}"#;
+
 fn import_script(session: &Session, dir: &str, i: &Import) -> String {
     let name = i.file.file_name().unwrap_or_default().to_string_lossy();
     script(
@@ -109,7 +126,7 @@ fn import_script(session: &Session, dir: &str, i: &Import) -> String {
              db_client() {{ root_mysql --binary-mode --default-character-set=utf8mb4 --max-allowed-packet=1G \"$DB\"; }}\n\
              apt-get() {{ return 1; }}\n{IMPORT_LIB}\n\
              need_tool() {{ command -v \"$1\" >/dev/null || fail \"The server needs $2 to read this file. Install it, or use a .sql or .sql.gz dump.\"; }}\n\
-             exec 1>&2\nprepare_dump\nprepare_db_for_import {}\nrun_import",
+             {READ_RAW}\nexec 3>&1 1>&2\nprepare_dump\nprepare_db_for_import {}\nrun_import",
             q(&name),
             q(&i.database),
             if i.replace { "replace" } else { "''" },
@@ -117,15 +134,18 @@ fn import_script(session: &Session, dir: &str, i: &Import) -> String {
     )
 }
 
-/// A file taking a script's stdout, and who hears how much there was so far.
-struct Sink<'a> {
-    file: &'a mut tokio::fs::File,
-    on_bytes: &'a mut (dyn FnMut(u64) + Send),
+/// Who takes a script's stdout.
+enum Sink<'a> {
+    /// A file, and who hears how much there was so far.
+    File(&'a mut tokio::fs::File, &'a mut (dyn FnMut(u64) + Send)),
+    /// Numbers, one per line.
+    Numbers(&'a mut (dyn FnMut(u64) + Send)),
 }
 
 /// Runs a script, as root when that's how the database is reached.
-async fn run(ssh: &Ssh, session: &Session, script: &str, stop: &mut watch::Receiver<bool>, mut sink: Option<Sink<'_>>) -> Done<()> {
+async fn run(ssh: &Ssh, session: &Session, script: &str, stop: &mut watch::Receiver<bool>, mut sink: Sink<'_>) -> Done<()> {
     let mut n = 0u64;
+    let mut line = String::new();
     let e = |e: russh::Error| Fail::Error(e.to_string());
     let ch = ssh.handle.channel_open_session().await.map_err(e)?;
     let (cmd, before) = match session.root() {
@@ -147,10 +167,21 @@ async fn run(ssh: &Ssh, session: &Session, script: &str, stop: &mut watch::Recei
         };
         match msg {
             Some(ChannelMsg::Data { data }) => {
-                if let Some(s) = &mut sink {
-                    s.file.write_all(&data).await.map_err(|e| format!("Can't write the file: {e}"))?;
-                    n += data.len() as u64;
-                    (s.on_bytes)(n);
+                match &mut sink {
+                    Sink::File(file, on_bytes) => {
+                        file.write_all(&data).await.map_err(|e| format!("Can't write the file: {e}"))?;
+                        n += data.len() as u64;
+                        on_bytes(n);
+                    }
+                    Sink::Numbers(on_number) => {
+                        line.push_str(&String::from_utf8_lossy(&data));
+                        while let Some(end) = line.find('\n') {
+                            if let Ok(v) = line[..end].trim().parse() {
+                                on_number(v);
+                            }
+                            line.drain(..=end);
+                        }
+                    }
                 }
             }
             Some(ChannelMsg::ExtendedData { data, .. }) => {
@@ -205,7 +236,7 @@ async fn export_to(
     // customers' data: only for this user
     let mut file = tokio::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&part).await.map_err(bad)?;
     let r = async {
-        run(ssh, session, &export_script(session, database, tables), stop, Some(Sink { file: &mut file, on_bytes })).await?;
+        run(ssh, session, &export_script(session, database, tables), stop, Sink::File(&mut file, on_bytes)).await?;
         file.flush().await.map_err(bad)?;
         file.sync_all().await.map_err(bad)?;
         tokio::fs::rename(&part, to).await.map_err(bad)?;
@@ -302,7 +333,13 @@ impl<E: Fn(Progress) + Send + Sync> Job<E> {
         }
         dst.shutdown().await.map_err(|e| up(&e))?;
         self.phase("importing", 0);
-        run(&self.ssh, &self.session, &import_script(&self.session, dir, i), &mut self.stop, None).await?;
+        let script = import_script(&self.session, dir, i);
+        let (p, emit) = (&mut self.p, &self.emit);
+        run(&self.ssh, &self.session, &script, &mut self.stop, Sink::Numbers(&mut |at| {
+            (p.transferred, p.total) = (at.min(total), total);
+            emit(p.clone());
+        }))
+        .await?;
         Ok(())
     }
 
