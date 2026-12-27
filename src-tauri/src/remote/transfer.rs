@@ -8,6 +8,9 @@
 //! Termy's host exports (`termy-hosts`, scrypt + AES-256-GCM) open here too: its
 //! hosts and keys become servers, with no projects.
 //!
+//! Settings' full backup (`crate::backup`) uses the same envelope (`seal`, `unseal`)
+//! and holds a `Bundle` too; its servers open here as well.
+//!
 //! Importing matches servers by address and user. A project is found by folder
 //! name in the projects folder (or picked by hand); links for projects that
 //! aren't there yet wait until a project with that name is opened.
@@ -51,6 +54,10 @@ pub struct Secrets {
     pub secret: Option<String>,
     /// A pasted private key.
     pub key: Option<String>,
+    /// Others kept for the server (sudo password, recipe answers), by the Keychain
+    /// account's part after `<id>|`. Only in full backups.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, String>,
 }
 
 fn folder_name(path: &str) -> String {
@@ -74,7 +81,7 @@ pub fn bundle(store: &Store, secret_of: impl Fn(&str) -> Option<String>) -> Bund
         .iter()
         .map(|s| {
             let key = if s.key_saved { secret_of(&key_account(&s.id)) } else { None };
-            (s.id.clone(), Secrets { secret: secret_of(&s.id), key })
+            (s.id.clone(), Secrets { secret: secret_of(&s.id), key, ..Default::default() })
         })
         .filter(|(_, x)| x.secret.is_some() || x.key.is_some())
         .collect();
@@ -96,30 +103,45 @@ fn random<const N: usize>() -> Result<[u8; N], String> {
 }
 
 pub fn encrypt(bundle: &Bundle, password: &str) -> Result<String, String> {
+    seal(FORMAT, bundle, password)
+}
+
+/// Encrypts any value with a password, marked with its `format`.
+pub fn seal<T: Serialize>(format: &str, value: &T, password: &str) -> Result<String, String> {
     if password.chars().count() < 8 {
         return Err("Use a password of at least 8 characters".into());
     }
     let salt = random::<16>()?;
     let nonce = random::<12>()?;
     let cipher = Aes256Gcm::new_from_slice(&derive_key(password, &salt)?).map_err(|e| e.to_string())?;
-    let plain = serde_json::to_vec(bundle).map_err(|e| e.to_string())?;
+    let plain = serde_json::to_vec(value).map_err(|e| e.to_string())?;
     let data = cipher
         .encrypt(&nonce.into(), plain.as_slice())
         .map_err(|_| "Couldn't encrypt the file".to_string())?;
-    let env = Envelope { format: FORMAT.into(), version: 1, salt: B64.encode(salt), nonce: B64.encode(nonce), data: B64.encode(data) };
+    let env = Envelope { format: format.into(), version: 1, salt: B64.encode(salt), nonce: B64.encode(nonce), data: B64.encode(data) };
     serde_json::to_string_pretty(&env).map_err(|e| e.to_string())
 }
 
-/// Opens a Bauxite export, or a Termy hosts export.
-pub fn decrypt(text: &str, password: &str) -> Result<Bundle, String> {
-    let format = serde_json::from_str::<serde_json::Value>(text)
+/// What kind of export a file says it is.
+pub fn format_of(text: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(text)
         .ok()
-        .and_then(|v| v.get("format").and_then(|f| f.as_str()).map(String::from));
-    if format.as_deref() == Some(TERMY_FORMAT) {
-        return termy::decrypt(text, password);
+        .and_then(|v| v.get("format").and_then(|f| f.as_str()).map(String::from))
+}
+
+/// Opens a Bauxite servers export, the servers of a full backup, or a Termy hosts export.
+pub fn decrypt(text: &str, password: &str) -> Result<Bundle, String> {
+    match format_of(text).as_deref() {
+        Some(TERMY_FORMAT) => termy::decrypt(text, password),
+        Some(crate::backup::FORMAT) => crate::backup::open(text, password)?.servers.ok_or_else(|| "This backup has no servers in it".into()),
+        _ => unseal(FORMAT, text, password),
     }
+}
+
+/// Opens what `seal` made.
+pub fn unseal<T: serde::de::DeserializeOwned>(format: &str, text: &str, password: &str) -> Result<T, String> {
     let env: Envelope = serde_json::from_str(text).map_err(|_| "This isn't a Bauxite or Termy export".to_string())?;
-    if env.format != FORMAT {
+    if env.format != format {
         return Err("This isn't a Bauxite or Termy export".into());
     }
     if env.version != 1 {
@@ -257,9 +279,9 @@ mod termy {
             let (auth, secrets) = match (key, password) {
                 (Some((k, pass)), _) => (
                     Auth::Key,
-                    Secrets { secret: pass.filter(|p| !p.is_empty()), key: Some(format!("{}\n", k.trim().replace("\r\n", "\n"))) },
+                    Secrets { secret: pass.filter(|p| !p.is_empty()), key: Some(format!("{}\n", k.trim().replace("\r\n", "\n"))), ..Default::default() },
                 ),
-                (None, Some(pw)) => (Auth::Password, Secrets { secret: Some(pw), key: None }),
+                (None, Some(pw)) => (Auth::Password, Secrets { secret: Some(pw), ..Default::default() }),
                 (None, None) => (Auth::Agent, Secrets::default()),
             };
             let label: String = if h.label.trim().is_empty() { h.host.trim().to_string() } else { h.label.trim().to_string() };
@@ -304,6 +326,8 @@ pub struct PlanServer {
     pub existing: Option<String>,
     pub existing_label: Option<String>,
     pub has_secret: bool,
+    /// Its key file, when it isn't on this Mac.
+    pub missing_key: Option<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -342,6 +366,7 @@ pub fn plan(store: &Store, b: &Bundle, find_project: impl Fn(&str) -> Option<Str
                 existing: existing.map(|x| x.id.clone()),
                 existing_label: existing.map(|x| x.label.clone()),
                 has_secret: b.secrets.contains_key(&s.id),
+                missing_key: s.key_path.clone().filter(|k| s.auth == config::Auth::Key && !s.key_saved && !config::expand_home(k).is_file()),
             }
         })
         .collect();
@@ -422,6 +447,7 @@ pub fn apply(
                 if let Some(v) = &x.key {
                     secrets.push((key_account(&id), v.clone()));
                 }
+                secrets.extend(x.extra.iter().map(|(k, v)| (format!("{id}|{k}"), v.clone())));
             }
         }
         ids.insert(s.id.clone(), id);
@@ -519,7 +545,7 @@ process.stdout.write(JSON.stringify({ format: 'termy-hosts', version: 1, kdf: { 
         let db = &b.servers[1];
         assert_eq!((db.label.as_str(), db.port, db.auth), ("db.example.com", 22, Auth::Password));
         assert_eq!(b.secrets["h2"].secret.as_deref(), Some("pw!"));
-        assert_eq!(b.secrets["h3"], Secrets { secret: Some("pp".into()), key: Some("KEY-INLINE\n".into()) });
+        assert_eq!(b.secrets["h3"], Secrets { secret: Some("pp".into()), key: Some("KEY-INLINE\n".into()), ..Default::default() });
         assert_eq!(b.servers[3].auth, Auth::Agent);
         assert!(!b.secrets.contains_key("h4") && b.projects.is_empty());
         // Into Bauxite: four new servers on the Servers page, their secrets for the Keychain.
@@ -559,7 +585,7 @@ process.stdout.write(JSON.stringify({ format: 'termy-hosts', version: 1, kdf: { 
         let mut b = bundle(&store(), |_| None);
         b.servers[0].label = "Production (new)".into();
         let prod = b.servers[0].id.clone();
-        b.secrets.insert(prod.clone(), Secrets { secret: Some("pw".into()), key: None });
+        b.secrets.insert(prod.clone(), Secrets { secret: Some("pw".into()), ..Default::default() });
         let mut here = store();
         let mine = here.servers[0].id.clone();
         here.servers[0].id = "local-id".into();

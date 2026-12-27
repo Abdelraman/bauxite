@@ -617,7 +617,7 @@ button.url:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .term { padding: 0; overflow: hidden; border-radius: 0 0 16px 16px; }
 /* padding on xterm's own root, which FitAddon subtracts when counting rows */
 .term > .xterm, .term-wide > .xterm { padding: 12px 6px 10px 16px; height: 100%; }
-/* no-wrap logs: the inner box is as wide as the longest line, the slab scrolls sideways */
+/* no-wrap shells and logs: the inner box is as wide as the longest line, the slab scrolls sideways */
 .term:has(> .term-wide) { overflow-x: auto; overflow-y: hidden; }
 .term-wide { height: 100%; min-width: 100%; }
 .term:has(> .term-wide)::-webkit-scrollbar { height: 8px; }
@@ -628,7 +628,7 @@ button.url:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .term .xterm-viewport::-webkit-scrollbar { width: 8px; }
 .term .xterm-viewport::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 8px; }
 /* xterm 6 draws its own scrollbar (VS Code style): slim, rounded, inset from the edge */
-.term .xterm .scrollbar.vertical { width: 12px !important; background: transparent !important; }
+.term .xterm .scrollbar.vertical { width: 12px !important; background: transparent !important; transform: translateX(var(--pin, 0)); }
 .term .xterm .scrollbar.vertical > .slider {
   left: 3px !important; width: 6px !important; border-radius: 999px;
   background: rgba(255, 255, 255, 0.16) !important; transition: background 0.15s;
@@ -2558,3 +2558,16 @@ button.dash-chip:hover { border-color: var(--ink); }
 }
 @keyframes dash-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .dm-name > div { min-width: 0; }
+
+/* ---------- backup (Settings) ---------- */
+.transfer-warn { font-size: 12px; line-height: 1.45; color: #a06a00; overflow-wrap: anywhere; }
+[data-theme="dark"] .transfer-warn { color: #e5b04a; }
+.transfer-dialog label.backup-row { display: flex; gap: 14px; cursor: pointer; font-weight: 400; }
+.backup-row .transfer-main { gap: 2px; }
+.backup-row .transfer-sub { white-space: normal; overflow: visible; line-height: 1.45; }
+.backup-row:has(input:disabled) { cursor: default; }
+.backup-row:has(input:disabled) .transfer-title { color: var(--muted); }
+.backup-row.nested { padding-left: 28px; background: var(--side); }
+.backup-changes { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.backup-changes b { font-weight: 600; color: var(--ink); }
+.backup-cmd { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; overflow-wrap: anywhere; }

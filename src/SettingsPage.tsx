@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, AUTOSTART_IDLE_MIN, errorText, Settings, Theme, TERMINAL_FONT, TERMINAL_LINE_HEIGHT, UI_FONT } from "./api";
 import { Minus, Monitor, Moon, Plus, Sun } from "./icons";
+import BackupSettings from "./BackupSettings";
 import SitesCard from "./SitesCard";
 import { terminalLineHeight, terminalSize, uiSize, uiZoom } from "./zoom";
 import { UpdatesSettings, useAppUpdate } from "./updates";
@@ -133,7 +134,9 @@ export default function SettingsPage({
 
       {error && <div className="banner error">{error}</div>}
 
-      <h3 className="list-title">Local domains</h3>
+      <h3 className="list-title" id="local-domains">
+        Local domains
+      </h3>
       <SitesCard projectsDir={settings.projectsDir} />
 
       <h3 className="list-title">Projects</h3>
@@ -264,6 +267,8 @@ export default function SettingsPage({
           </label>
         </div>
       </div>
+
+      <BackupSettings onSettings={onSettings} />
 
       <UpdatesSettings status={update} settings={settings} onAutoUpdate={setAutoUpdate} />
     </section>

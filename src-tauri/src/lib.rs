@@ -1,4 +1,5 @@
 mod autostart;
+mod backup;
 pub mod dns;
 mod catalog;
 mod envwatch;
@@ -395,7 +396,11 @@ fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 /// A project folder inside the projects folder (so the UI can't open a shell anywhere).
 fn project_path(app: &AppHandle, path: &str) -> Result<String, String> {
     let root = settings::load(&config_dir(app)?).projects_dir.ok_or("No projects folder chosen yet")?;
-    let root = Path::new(&root).canonicalize().map_err(|e| e.to_string())?;
+    project_path_in(&root, path)
+}
+
+fn project_path_in(root: &str, path: &str) -> Result<String, String> {
+    let root = Path::new(root).canonicalize().map_err(|e| e.to_string())?;
     let p = Path::new(path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
     if p.parent() != Some(root.as_path()) || !p.is_dir() {
         return Err(format!("{path} isn't a project in {}", root.display()));
@@ -1023,11 +1028,14 @@ fn quit(app: &AppHandle) {
 
 /// The project in the projects folder with this folder name, as stored (canonical path).
 fn project_named(app: &AppHandle, name: &str) -> Option<String> {
-    if name.is_empty() || name.contains('/') || name.starts_with('.') {
+    project_named_in(&settings::load(&config_dir(app).ok()?).projects_dir?, name)
+}
+
+fn project_named_in(root: &str, name: &str) -> Option<String> {
+    if !backup::folder_name_ok(name) {
         return None;
     }
-    let root = settings::load(&config_dir(app).ok()?).projects_dir?;
-    let p = Path::new(&root).join(name).canonicalize().ok()?;
+    let p = Path::new(root).join(name).canonicalize().ok()?;
     p.is_dir().then(|| p.display().to_string())
 }
 
@@ -1087,6 +1095,107 @@ async fn remote_import(
             touched.push(account.trim_end_matches(".key").to_string());
         }
         Ok((got, touched))
+    })
+    .await?;
+    for id in touched {
+        remotes.forget(&id).await;
+    }
+    Ok(got)
+}
+
+// ---- Full backup (Settings) ----
+
+/// What a backup of this Mac would hold.
+#[tauri::command]
+async fn backup_info(app: AppHandle) -> Result<backup::Info, String> {
+    let dir = config_dir(&app)?;
+    blocking(move || Ok(backup::info(&settings::load(&dir), &remote::store::load(&dir)))).await
+}
+
+/// Saves the chosen groups to `file`, encrypted with `password`. `keys`: put the SSH key
+/// files that servers point to in it too.
+#[tauri::command]
+async fn backup_export(app: AppHandle, file: String, password: String, include: backup::Groups, keys: bool) -> Result<backup::Exported, String> {
+    let dir = config_dir(&app)?;
+    blocking(move || {
+        let store = remote::store::load(&dir);
+        // Read before the secrets: knowing they exist never asks, reading them may be refused.
+        let saved = if include.servers { backup::saved_accounts(&store) } else { vec![] };
+        let (b, out) = backup::build(&settings::load(&dir), &store, include, keys, &saved, remote::config::get_secret)?;
+        let text = remote::transfer::seal(backup::FORMAT, &b, &password)?;
+        std::fs::write(&file, text).map_err(|e| format!("Couldn't write {file}: {e}"))?;
+        Ok(out)
+    })
+    .await
+}
+
+fn open_backup(file: &str, password: &str) -> Result<backup::Backup, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("Couldn't read {file}: {e}"))?;
+    backup::open(&text, password)
+}
+
+/// The machines here, or none while OrbStack isn't running (listing them would start it).
+fn machine_names() -> Vec<String> {
+    if !orb::detect().running {
+        return vec![];
+    }
+    orb::list_machines().unwrap_or_default().into_iter().map(|m| m.name).collect()
+}
+
+/// Opens a backup and says what importing it would change. `workspace`: the projects
+/// folder in the file will be used, so projects are looked for there.
+#[tauri::command]
+async fn backup_preview(app: AppHandle, file: String, password: String, workspace: bool) -> Result<backup::Preview, String> {
+    let dir = config_dir(&app)?;
+    blocking(move || {
+        let b = open_backup(&file, &password)?;
+        let s = settings::load(&dir);
+        let root = backup::root(&s, &b, workspace);
+        let find = |n: &str| root.as_deref().and_then(|r| project_named_in(r, n));
+        Ok(backup::preview(&s, &remote::store::load(&dir), &b, root.as_deref(), &machine_names(), find))
+    })
+    .await
+}
+
+/// Brings in the chosen groups. `replace` and `map` are as in `remote_import`.
+#[tauri::command]
+async fn backup_import(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    file: String,
+    password: String,
+    include: backup::Groups,
+    replace: Vec<String>,
+    map: std::collections::BTreeMap<String, String>,
+) -> Result<backup::Imported, String> {
+    let dir = config_dir(&app)?;
+    let (got, touched) = blocking(move || {
+        let mut b = open_backup(&file, &password)?;
+        let machines = if include.workspace { machine_names() } else { vec![] };
+        let root = backup::root(&settings::load(&dir), &b, include.workspace);
+        let mut checked = std::collections::BTreeMap::new();
+        for (name, path) in map {
+            checked.insert(name, project_path_in(root.as_deref().ok_or("No projects folder chosen yet")?, &path)?);
+        }
+        let mut touched = vec![];
+        let servers = match b.servers.take().filter(|_| include.servers) {
+            Some(bundle) => Some(remote::store::edit(&dir, |st| {
+                let find = |n: &str| root.as_deref().and_then(|r| project_named_in(r, n));
+                let (got, secrets) = remote::transfer::apply(st, bundle, &replace, &checked, find);
+                // Before the servers are saved: if the Keychain refuses, nothing changed and it can be tried again.
+                for (account, value) in secrets {
+                    remote::config::set_secret(&account, &value)?;
+                    touched.push(account.split('|').next().unwrap_or_default().trim_end_matches(".key").to_string());
+                }
+                Ok(got)
+            })?),
+            None => None,
+        };
+        let mut s = settings::load(&dir);
+        backup::apply(&mut s, &b, include, root.as_deref(), &checked, &machines);
+        settings::save(&dir, &s)?;
+        let sites = include.workspace && b.workspace.is_some_and(|w| w.sites) && !s.sites_enabled;
+        Ok((backup::Imported { settings: s, servers, sites }, touched))
     })
     .await?;
     for id in touched {
@@ -1619,6 +1728,10 @@ pub fn run() {
             remote_export,
             remote_import_preview,
             remote_import,
+            backup_info,
+            backup_export,
+            backup_preview,
+            backup_import,
             remote_save,
             remote_delete,
             remote_has_secret,

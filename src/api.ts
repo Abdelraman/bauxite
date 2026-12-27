@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Imported, ImportPlan } from "./remoteApi";
 
 export type OrbStatus = {
   installed: boolean;
@@ -78,6 +79,15 @@ export const api = {
   setAutoConfigCache: (on: boolean) => invoke<Settings>("settings_set_auto_config_cache", { on }),
   setAutoUpdate: (on: boolean) => invoke<Settings>("settings_set_auto_update", { on }),
   setRemoteColors: (on: boolean) => invoke<Settings>("settings_set_remote_colors", { on }),
+  backupInfo: () => invoke<BackupInfo>("backup_info"),
+  /** Saves the chosen groups to `file`, encrypted. `keys`: the SSH key files servers point to as well. */
+  backupExport: (file: string, password: string, include: BackupGroups, keys: boolean) =>
+    invoke<BackupExported>("backup_export", { file, password, include, keys }),
+  /** `workspace`: look for projects in the file's projects folder. */
+  backupPreview: (file: string, password: string, workspace: boolean) => invoke<BackupPreview>("backup_preview", { file, password, workspace }),
+  /** `replace` and `map` are as in `remoteApi.importFrom`. */
+  backupImport: (file: string, password: string, include: BackupGroups, replace: string[], map: Record<string, string>) =>
+    invoke<BackupDone>("backup_import", { file, password, include, replace, map }),
   setTheme: (theme: Theme) => invoke<Settings>("settings_set_theme", { theme }),
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   updateCheck: () => invoke<UpdateStatus>("update_check"),
@@ -464,3 +474,34 @@ export type AutostartStatus = { machine: string | null; watching: boolean; error
 
 /** Minutes of no requests before auto-started services stop. */
 export const AUTOSTART_IDLE_MIN = 15;
+
+// ---- Backup ----
+
+export type BackupGroups = Record<"appearance" | "behavior" | "favorites" | "services" | "servers" | "workspace", boolean>;
+export type BackupInfo = {
+  favorites: number;
+  /** Projects with auto-start choices of their own. */
+  services: number;
+  servers: number;
+  keyFiles: string[];
+  /** Servers using the SSH agent or default keys, which aren't exported. */
+  agentServers: number;
+  projectsDir: string | null;
+  machine: string | null;
+};
+export type BackupExported = { servers: number; keys: number; unreadKeys: string[] };
+type BackupChange = { name: string; from: string; to: string };
+/** What importing each group would change; null when it isn't in the file. */
+export type BackupPreview = {
+  appearance: BackupChange[] | null;
+  behavior: BackupChange[] | null;
+  /** Commands that would be added. */
+  favorites: string[] | null;
+  /** Projects whose choices would change. */
+  services: string[] | null;
+  servers: ImportPlan | null;
+  workspace: { projectsDir: string | null; folderFound: boolean; machine: string | null; machineFound: boolean; sites: boolean } | null;
+  projects: { name: string; path: string }[];
+};
+/** `sites`: .test domains were on in the file and need setting up here. */
+export type BackupDone = { settings: Settings; servers: Imported | null; sites: boolean };

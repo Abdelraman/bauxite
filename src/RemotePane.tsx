@@ -9,7 +9,7 @@ import RemoteFiles from "./RemoteFiles";
 import RemoteLogs from "./RemoteLogs";
 import RemoteServerForm from "./RemoteServerForm";
 import RemoteTerminal from "./RemoteTerminal";
-import { DeployEvent, osShort, REMOTE_COLORS, RemoteColor, remoteApi, RemoteServer, risky, ServerUse } from "./remoteApi";
+import { DeployEvent, osShort, REMOTE_COLORS, RemoteColor, remoteApi, SERVERS_CHANGED, RemoteServer, risky, ServerUse } from "./remoteApi";
 import DialogClose from "./DialogClose";
 import { loadTab, saveTab } from "./lastTab";
 
@@ -148,6 +148,8 @@ export default function RemotePane({
 
   useEffect(() => {
     reload();
+    window.addEventListener(SERVERS_CHANGED, reload);
+    return () => window.removeEventListener(SERVERS_CHANGED, reload);
   }, [reload]);
 
   const usage = (id: string) => all.find((u) => u.id === id);

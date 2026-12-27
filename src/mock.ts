@@ -328,6 +328,34 @@ export function installMocks() {
         // ---- remote servers (?noremote: none yet) ----
         case "remote_servers": return remoteServers;
         case "remote_all_servers": return remoteServers.map((x) => ({ ...x, projects: x.id === "srv-4" ? [] : ["/Users/you/www/dine"], waiting: [] }));
+        // ---- backup (?nobackupservers: a file without servers) ----
+        case "plugin:dialog|save": return `/Users/you/Desktop/${args.options?.defaultPath ?? "file"}`;
+        case "plugin:dialog|open": return "/Users/you/Desktop/bauxite-backup-2026-12-27.bauxite";
+        case "backup_info": return { favorites: 3, services: 1, servers: remoteServers.length, keyFiles: ["~/.ssh/forge", "~/.ssh/id_ed25519"], agentServers: 1, projectsDir: "~/www", machine: "ubuntu" };
+        case "backup_export": await sleep(700); return { servers: args.include.servers ? remoteServers.length : 0, keys: args.keys ? 1 : 0, unreadKeys: args.keys ? ["~/.ssh/forge"] : [] };
+        case "backup_preview": {
+          await sleep(500);
+          if (args.password === "wrong") throw "Wrong password, or the file was changed";
+          return {
+            appearance: [{ name: "Theme", from: "System", to: "Dark" }, { name: "Terminal text", from: "13 px", to: "15 px" }],
+            behavior: [],
+            favorites: ["php artisan test", "php artisan migrate:fresh --seed --force"],
+            services: ["dine", "shop"],
+            servers: q.has("nobackupservers") ? null : {
+              servers: [
+                { id: "a", label: "Production", color: "red", address: "forge@203.0.113.24", existing: "srv-1", existingLabel: "Production", hasSecret: true, missingKey: null },
+                { id: "b", label: "Staging", color: "amber", address: "deploy@203.0.113.60", existing: null, existingLabel: null, hasSecret: false, missingKey: "~/.ssh/staging" },
+              ],
+              projects: [{ name: "dine", path: "/Users/you/www/dine", servers: ["a"] }, { name: "blog", path: null, servers: ["b"] }],
+            },
+            workspace: { projectsDir: "~/www", folderFound: true, machine: "dev", machineFound: false, sites: true },
+            projects: projects.map((p: any) => ({ name: p.name, path: p.path })),
+          };
+        }
+        case "backup_import":
+          await sleep(800);
+          if (args.include.appearance) settings = { ...settings, theme: "dark", terminalFontSize: 15 };
+          return { settings, servers: args.include.servers ? { added: 1, replaced: args.replace.length, kept: 1 - args.replace.length, linked: 1, waiting: 1 } : null, sites: args.include.workspace };
         case "remote_has_secret": return true;
         case "remote_ssh_config_hosts": return [{ alias: "shop-prod", host: "203.0.113.24", user: "forge", port: null, identityFile: "~/.ssh/forge" }];
         case "remote_default_steps": return ["git pull --ff-only", "composer install --no-dev --optimize-autoloader --no-interaction", "php artisan migrate --force", "php artisan optimize", args.horizon ? "php artisan horizon:terminate" : "php artisan queue:restart", ...(args.octane ? ["php artisan octane:reload"] : [])];

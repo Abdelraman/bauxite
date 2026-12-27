@@ -55,10 +55,15 @@ export type ImportPlan = {
     existing: string | null;
     existingLabel: string | null;
     hasSecret: boolean;
+    /** Its key file, when it isn't on this Mac. */
+    missingKey: string | null;
   }[];
   projects: { name: string; path: string | null; servers: string[] }[];
 };
 export type Imported = { added: number; replaced: number; kept: number; linked: number; waiting: number };
+
+/** Sent on `window` when servers changed outside the servers pages, so open lists reload. */
+export const SERVERS_CHANGED = "bauxite:servers-changed";
 
 /** From the server's /etc/os-release. */
 export type ServerOs = { id: string; idLike: string; name: string; version: string; pretty: string };
