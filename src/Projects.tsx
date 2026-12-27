@@ -233,7 +233,9 @@ export default function Projects({
     if (!dir) return;
     setError(null);
     try {
-      setProjects(await api.projects());
+      const next = await api.projects();
+      // Same list: keep the old one, so background reloads don't re-render open projects.
+      setProjects((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     } catch (e) {
       setError(errorText(e));
     }
@@ -244,6 +246,21 @@ export default function Projects({
     load();
   }, [load]);
   const [refreshing, refresh] = useRefresh(load);
+  // Folders added or removed meanwhile show up without Refresh: when the sites watcher
+  // picks them up, and on coming back to the window or this page.
+  useEffect(() => {
+    const un = listen("sites-applied", () => load());
+    return () => {
+      un.then((f) => f());
+    };
+  }, [load]);
+  useEffect(() => {
+    if (hidden) return;
+    load();
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [hidden, load]);
 
   const choose = async () => {
     const picked = await open({ directory: true, defaultPath: dir ?? undefined, title: "Projects folder" });
