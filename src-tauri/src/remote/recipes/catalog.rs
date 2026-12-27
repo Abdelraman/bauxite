@@ -94,6 +94,15 @@ mod tests {
         }
     }
 
+    /// Without it a dump can run shell commands on the server (`\\! …`).
+    #[test]
+    fn imports_run_no_client_commands() {
+        let texts = FILES.iter().map(|(_, t)| *t).chain([include_str!("../db/dump.rs")]);
+        let clients: Vec<_> = texts.flat_map(str::lines).filter(|l| l.trim_start().starts_with("db_client() {")).collect();
+        assert_eq!(clients.len(), 3);
+        assert!(clients.iter().all(|l| l.contains("--binary-mode")), "{clients:?}");
+    }
+
     /// Bash itself reads every composed step. macOS ships 3.2, which these scripts still parse in.
     #[test]
     fn scripts_parse() {

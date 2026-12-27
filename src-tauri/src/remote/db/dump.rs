@@ -106,7 +106,7 @@ fn import_script(session: &Session, dir: &str, i: &Import) -> String {
         &format!(
             "exec </dev/null\ncut -d' ' -f5 /proc/$$/stat > {dir}/pgid\nDUMP={dir}/dump\nDUMP_NAME={}\nDB={}\nM=$(pick mysql mariadb)\n\
              root_mysql() {{ \"$M\" \"${{CONN[@]}}\" \"$@\"; }}\n\
-             db_client() {{ root_mysql --default-character-set=utf8mb4 --max-allowed-packet=1G \"$DB\"; }}\n\
+             db_client() {{ root_mysql --binary-mode --default-character-set=utf8mb4 --max-allowed-packet=1G \"$DB\"; }}\n\
              apt-get() {{ return 1; }}\n{IMPORT_LIB}\n\
              need_tool() {{ command -v \"$1\" >/dev/null || fail \"The server needs $2 to read this file. Install it, or use a .sql or .sql.gz dump.\"; }}\n\
              exec 1>&2\nprepare_dump\nprepare_db_for_import {}\nrun_import",

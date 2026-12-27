@@ -108,6 +108,7 @@ sql_filter() {
   fi
   LC_ALL=C sed -E "${args[@]}"
 }
+# db_client needs --binary-mode: without it a dump can run shell commands here (\! and system)
 run_import() {
   local started=$SECONDS
   echo "Importing into $DB"

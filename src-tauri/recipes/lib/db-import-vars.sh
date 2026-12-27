@@ -8,5 +8,5 @@ case "$DB" in *[!A-Za-z0-9_]*) fail "The database name can only use letters, dig
 root_mysql() {
   if mysql -e 'SELECT 1' >/dev/null 2>&1; then mysql "$@"; else MYSQL_PWD="$DB_ROOT_PASSWORD" mysql -uroot "$@"; fi
 }
-db_client() { root_mysql --default-character-set=utf8mb4 --max-allowed-packet=1G "$DB"; }
+db_client() { root_mysql --binary-mode --default-character-set=utf8mb4 --max-allowed-packet=1G "$DB"; }
 # @include db-import
