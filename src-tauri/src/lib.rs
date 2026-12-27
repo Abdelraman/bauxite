@@ -603,6 +603,7 @@ async fn remote_delete(app: AppHandle, remotes: RemotesState<'_>, recipes: Recip
         remotes.stop_jobs(&format!("tail:{id}|"));
         remotes.forget(&id).await;
         remote::history::clear(&dir, Some(&id));
+        remote::db::history::clear(&dir, &id);
         remote::recipes::forget_server(&dir, &id);
         let _ = remote::config::delete_secret(&id);
         let _ = remote::config::delete_secret(&remote::config::key_account(&id));
@@ -902,6 +903,93 @@ fn remote_tail_stop(app: AppHandle, remotes: RemotesState<'_>, path: String, id:
     Ok(())
 }
 
+// ---- Remote databases ----
+
+/// Opens the project's database on the server; `DB_LOGIN|<why>` asks for a login.
+#[tauri::command]
+async fn db_open(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, login: remote::db::session::Login) -> Result<remote::db::session::Info, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_open(&s, login).await
+}
+
+#[tauri::command]
+async fn db_set_writes(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, on: bool) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_set_writes(&s, on).await
+}
+
+#[tauri::command]
+async fn db_tables(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, database: String) -> Result<Vec<remote::db::query::Table>, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_tables(&s, &database).await
+}
+
+#[tauri::command]
+async fn db_structure(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, database: String, table: String) -> Result<remote::db::query::Structure, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_structure(&s, &database, &table).await
+}
+
+#[tauri::command]
+async fn db_browse(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, browse: remote::db::query::Browse) -> Result<remote::db::query::Page, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_browse(&s, browse).await
+}
+
+/// Runs SQL, unless something in it needs confirming first (then only says what).
+#[tauri::command]
+async fn db_run(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, database: String, sql: String, confirmed: bool) -> Result<remote::db::query::RunResult, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    let r = remotes.db_run(&s, &database, &sql, confirmed).await?;
+    if r.ran() {
+        remote::db::history::add(&config_dir(&app)?, &s.job(), &sql);
+    }
+    Ok(r)
+}
+
+#[tauri::command]
+async fn db_stop(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_stop(&s).await
+}
+
+/// SQL run in this project's Database tab, oldest first.
+#[tauri::command]
+fn db_history(app: AppHandle, path: String, id: String) -> Result<Vec<String>, String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    Ok(remote::db::history::list(&config_dir(&app)?, &s.job()))
+}
+
+/// Saves the database (or only `tables`) to `file`; progress comes as `db-transfer`.
+#[tauri::command]
+async fn db_export(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, database: String, tables: Vec<String>, file: PathBuf) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    let a = app.clone();
+    remotes
+        .db_export(s, database, tables, file, move |p| {
+            let _ = a.emit("db-transfer", p);
+        })
+        .await
+}
+
+#[tauri::command]
+async fn db_import(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String, import: remote::db::dump::Import) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    let a = app.clone();
+    remotes
+        .db_import(s, import, move |p| {
+            let _ = a.emit("db-transfer", p);
+        })
+        .await
+}
+
+#[tauri::command]
+fn db_transfer_stop(app: AppHandle, remotes: RemotesState<'_>, path: String, id: String) -> Result<(), String> {
+    let (_, s) = remote_server(&app, &path, &id)?;
+    remotes.db_transfer_stop(&s);
+    Ok(())
+}
+
 // ---- Recipes ----
 
 type RecipesState<'a> = tauri::State<'a, Arc<remote::recipes::Recipes>>;
@@ -1006,17 +1094,23 @@ fn recipe_link_project(app: AppHandle, recipes: RecipesState<'_>, id: String, pa
     })
 }
 
-/// Quits (or closes the window), asking first while a recipe runs: its step would be cut off.
+/// Quits (or closes the window), asking first while a recipe or a database transfer runs: it would be cut off.
 fn quit(app: &AppHandle) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     let running = app.state::<Arc<remote::recipes::Recipes>>().running();
-    if running == 0 {
+    let transfers = app.state::<Arc<remote::Remotes>>().db_transfers();
+    if running + transfers == 0 {
         return app.exit(0);
     }
+    let (title, message) = match running {
+        0 => ("A database export or import is still running", "Quitting now cuts it off partway, which can leave the database half imported."),
+        1 => ("A recipe is still running", "Quitting now cuts it off partway, which can leave the server half set up. You can also stop it from the Recipes page first."),
+        _ => ("Recipes are still running", "Quitting now cuts them off partway, which can leave the servers half set up. You can also stop them from the Recipes page first."),
+    };
     let a = app.clone();
     app.dialog()
-        .message("Quitting now cuts it off partway, which can leave the server half set up. You can also stop it from the Recipes page first.")
-        .title(if running == 1 { "A recipe is still running" } else { "Recipes are still running" })
+        .message(message)
+        .title(title)
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Quit anyway".into(), "Keep running".into()))
         .show(move |yes| {
@@ -1624,6 +1718,8 @@ struct RestartImpact {
     terminals: usize,
     services: usize,
     recipes: usize,
+    /// Database exports and imports.
+    transfers: usize,
 }
 
 #[tauri::command]
@@ -1640,6 +1736,7 @@ fn update_restart_impact(
         terminals: terms.count() + remotes.shell_count(),
         services: running(queues.list()) + running(reverbs.0.list()) + running(auto.extras.list()),
         recipes: recipes.running(),
+        transfers: remotes.db_transfers(),
     }
 }
 
@@ -1679,7 +1776,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.state::<Arc<remote::recipes::Recipes>>().running() > 0 {
+                if window.state::<Arc<remote::recipes::Recipes>>().running() + window.state::<Arc<remote::Remotes>>().db_transfers() > 0 {
                     api.prevent_close();
                     quit(window.app_handle());
                 }
@@ -1765,6 +1862,17 @@ pub fn run() {
             remote_deploy_stop,
             remote_tail_start,
             remote_tail_stop,
+            db_open,
+            db_set_writes,
+            db_tables,
+            db_structure,
+            db_browse,
+            db_run,
+            db_stop,
+            db_history,
+            db_export,
+            db_import,
+            db_transfer_stop,
             recipes_list,
             recipe_script,
             recipe_form,

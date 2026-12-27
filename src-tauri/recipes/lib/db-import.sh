@@ -93,9 +93,11 @@ dump_sql() {
 # make a dump from another server fit this database: drop the statements that create or switch
 # databases (it goes into $DB), DEFINER clauses (the importing user owns the views, triggers and
 # routines; the dump's users don't exist here), and GTID lines that need SUPER. On a MariaDB without
-# MySQL 8's utf8mb4_0900 collations, use utf8mb4_unicode_ci. Rows (INSERT lines) are left as they are
+# MySQL 8's utf8mb4_0900 collations, use utf8mb4_unicode_ci. The first line of a newer MariaDB dump
+# (its sandbox mode) stops other clients. Rows (INSERT lines) are left as they are
 sql_filter() {
   local args=(
+    -e '1{/^\/\*M!999999.*sandbox mode/d;}'
     -e '/^(CREATE DATABASE|USE) /Id'
     -e '/^SET @@GLOBAL\.GTID_PURGED/,/;[[:space:]]*$/d'
     -e '/^SET @@SESSION\.SQL_LOG_BIN/d'

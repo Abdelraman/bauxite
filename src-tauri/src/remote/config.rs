@@ -420,6 +420,11 @@ pub fn delete_secret(account: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Deletes a secret only when there is one, so macOS isn't asked for nothing.
+pub fn delete_secret_if_saved(account: &str) -> Result<(), String> {
+    if has_secret(account) { delete_secret(account) } else { Ok(()) }
+}
+
 /// Accounts with a saved secret that start with `prefix`, without reading any (so macOS doesn't ask).
 pub fn accounts(prefix: &str) -> Vec<String> {
     let slot = vault().lock().unwrap();

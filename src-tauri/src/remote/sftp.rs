@@ -316,10 +316,10 @@ fn remove_tree<'a>(sftp: &'a SftpSession, dir: &'a str) -> std::pin::Pin<Box<dyn
 }
 
 /// Sends progress at most ten times a second.
-struct Throttle(Instant);
+pub(super) struct Throttle(pub(super) Instant);
 
 impl Throttle {
-    fn due(&mut self) -> bool {
+    pub(super) fn due(&mut self) -> bool {
         if self.0.elapsed() >= Duration::from_millis(100) {
             self.0 = Instant::now();
             true
@@ -334,7 +334,7 @@ fn stopped(stop: &watch::Receiver<bool>) -> Result<(), String> {
 }
 
 /// `name`, or `name (2)`, `name (3)`… when it's taken in `dir`.
-fn free_local(dir: &Path, name: &str) -> PathBuf {
+pub(super) fn free_local(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
         return first;

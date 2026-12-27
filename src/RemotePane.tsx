@@ -1,9 +1,10 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, Project } from "./api";
-import { Check, ChevronDown, ChevronLeft, Cloud, Steps, Folder, Key, Logs, Pencil, Plus, Restart, Rocket, Search, TerminalIcon } from "./icons";
+import { Check, ChevronDown, ChevronLeft, Cloud, Database, Steps, Folder, Key, Logs, Pencil, Plus, Restart, Rocket, Search, TerminalIcon } from "./icons";
 import { listen } from "@tauri-apps/api/event";
 import RemoteLinkForm from "./RemoteLinkForm";
 import { OpenRecipes } from "./recipeApi";
+import RemoteDatabase from "./RemoteDatabase";
 import RemoteDeploy from "./RemoteDeploy";
 import RemoteFiles from "./RemoteFiles";
 import RemoteLogs from "./RemoteLogs";
@@ -13,13 +14,17 @@ import { DeployEvent, osShort, REMOTE_COLORS, RemoteColor, remoteApi, SERVERS_CH
 import DialogClose from "./DialogClose";
 import { loadTab, saveTab } from "./lastTab";
 
-type Sub = "terminal" | "files" | "deploy" | "logs";
+type Sub = "terminal" | "files" | "database" | "deploy" | "logs";
 const SUBS: { id: Sub; label: string; icon: typeof TerminalIcon }[] = [
   { id: "terminal", label: "Terminal", icon: TerminalIcon },
   { id: "deploy", label: "Deploy", icon: Rocket },
   { id: "files", label: "Files", icon: Folder },
+  { id: "database", label: "Database", icon: Database },
   { id: "logs", label: "Logs", icon: Logs },
 ];
+
+/** Tabs that work without a project folder on the server. */
+const ANYWHERE: Sub[] = ["terminal", "files", "database"];
 
 /** No folder on the server: a whole-server login, with no deploy or logs. */
 const wholeServer = (s: RemoteServer) => s.remotePath === "~";
@@ -69,7 +74,7 @@ const baseName = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 /**
  * A project's servers (or, with no project, every server: the Servers page): pick one,
  * then work on it through SSH. On the Servers page there's no project folder, so only
- * Terminal and Files, opening in the home folder.
+ * Terminal, Files (opening in the home folder) and Database.
  */
 export default function RemotePane({
   project,
@@ -87,7 +92,7 @@ export default function RemotePane({
 }) {
   const path = project?.path ?? "";
   const openRecipes = useContext(OpenRecipes);
-  const subs = project ? SUBS : SUBS.filter((t) => t.id === "terminal" || t.id === "files");
+  const subs = project ? SUBS : SUBS.filter((t) => ANYWHERE.includes(t.id));
   const [servers, setServers] = useState<RemoteServer[] | null>(null);
   // Every saved server: the list itself on the Servers page; in a project, what can be linked.
   const [all, setAll] = useState<ServerUse[]>([]);
@@ -162,8 +167,8 @@ export default function RemotePane({
   const unlinked = all.filter((u) => !servers?.some((s) => s.id === u.id));
 
   const server = servers?.find((s) => s.id === current) ?? null;
-  // A whole-server link has only a terminal and files; the remembered tab may be one it doesn't have.
-  const tabs = server && wholeServer(server) ? subs.filter((t) => t.id === "terminal" || t.id === "files") : subs;
+  // A whole-server link has no deploy or logs; the remembered tab may be one it doesn't have.
+  const tabs = server && wholeServer(server) ? subs.filter((t) => ANYWHERE.includes(t.id)) : subs;
   const view: Sub = tabs.some((t) => t.id === sub) ? sub : "terminal";
 
   // Follows every deploy in this project (whichever way it started) for the rows' status.
@@ -896,13 +901,13 @@ export default function RemotePane({
             </div>
           </div>
         </div>
-        <button type="button" className="btn small run-recipe" title={`Run a recipe on ${server.label}`} onClick={() => openRecipes(server.id)}>
-          <Steps size={14} /> Run recipe
+        <button type="button" className="btn small run-recipe" aria-label="Run recipe" title={`Run a recipe on ${server.label}`} onClick={() => openRecipes(server.id)}>
+          <Steps size={14} /> <span>Run recipe</span>
         </button>
         <div className="seg small" role="tablist">
           {tabs.map((t) => (
-            <button key={t.id} role="tab" aria-selected={view === t.id} className={view === t.id ? "on" : ""} onClick={() => setSub(t.id)}>
-              <t.icon size={14} /> {t.label}
+            <button key={t.id} role="tab" title={t.label} aria-label={t.label} aria-selected={view === t.id} className={view === t.id ? "on" : ""} onClick={() => setSub(t.id)}>
+              <t.icon size={14} /> <span>{t.label}</span>
             </button>
           ))}
         </div>
@@ -1115,7 +1120,7 @@ export default function RemotePane({
               ? "Drag the servers into the order you want, then choose Done. The order is only for this project."
               : project
               ? "Bauxite connects only when you choose Connect, Deploy or double-click a server. Each server's terminal, files and logs stay open until you disconnect."
-              : "Bauxite connects only when you choose Connect or double-click a server. Here you get a terminal and files in the home folder; deploys and logs are in each project."}
+              : "Bauxite connects only when you choose Connect or double-click a server. Here you get a terminal, the home folder and the databases; deploys and logs are in each project."}
           </p>
         </div>
       )}
@@ -1143,6 +1148,11 @@ export default function RemotePane({
             {opened.includes("files") && (
               <div className="remote-panel" hidden={!shown("files")}>
                 <RemoteFiles project={{ path }} server={s} active={active && shown("files")} onHostKey={onHostKey} />
+              </div>
+            )}
+            {opened.includes("database") && (
+              <div className="remote-panel" hidden={!shown("database")}>
+                <RemoteDatabase project={{ path }} server={s} active={active && shown("database")} onHostKey={onHostKey} />
               </div>
             )}
             {project && opened.includes("deploy") && (

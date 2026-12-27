@@ -1,6 +1,7 @@
 // Browser-only preview: fakes the Rust backend so the UI can be designed in a
 // normal browser (`npm run dev`, then open http://localhost:1420/?state=running).
 // ?state=missing | stopped | running   ?dark  ?empty (no machines)  ?stopped (machines stopped)
+import { dbMock } from "./mockDb";
 import { recipeMock, trustMock } from "./mockRecipes";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -325,6 +326,10 @@ export function installMocks() {
         case "recipes_list": case "recipe_script": case "recipe_form": case "recipe_preflight": case "recipe_start":
         case "recipe_stop": case "recipe_runs": case "recipe_run": case "recipe_suggest_project": case "recipe_link_project":
           return recipeMock(cmd, args, emit, (id) => remoteServers.find((x) => x.id === id));
+        // ---- databases (?db=login, slow, empty) ----
+        case "db_open": case "db_set_writes": case "db_tables": case "db_structure": case "db_browse": case "db_run":
+        case "db_stop": case "db_history": case "db_export": case "db_import": case "db_transfer_stop":
+          return dbMock(cmd, args, emit, remoteServers.find((x) => x.id === args.id));
         // ---- remote servers (?noremote: none yet) ----
         case "remote_servers": return remoteServers;
         case "remote_all_servers": return remoteServers.map((x) => ({ ...x, projects: x.id === "srv-4" ? [] : ["/Users/you/www/dine"], waiting: [] }));
@@ -572,7 +577,7 @@ export function installMocks() {
         }
         case "update_install": await sleep(1200); location.reload(); return null;
         case "update_releases_url": return "https://github.com/Abdelraman/bauxite-releases/releases";
-        case "update_restart_impact": return { recipes: 0, terminals: termSeq ? 1 : 0, services: Object.values(workers).filter((w: any) => w.running).length };
+        case "update_restart_impact": return { recipes: 0, transfers: 0, terminals: termSeq ? 1 : 0, services: Object.values(workers).filter((w: any) => w.running).length };
         case "settings_set_auto_config_cache": return (settings = { ...settings, autoConfigCache: args.on });
         case "settings_set_service_disabled": {
           const field = OPT_IN.includes(args.kind) ? "enabledServices" : "disabledServices";

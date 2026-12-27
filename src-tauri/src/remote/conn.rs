@@ -98,6 +98,8 @@ pub struct Remotes {
     pub(super) shells: Mutex<HashMap<u32, super::shell::ShellHandle>>,
     /// Deploys, log tails and transfers that can be stopped, by job key.
     pub(super) jobs: Mutex<HashMap<String, watch::Sender<bool>>>,
+    /// Databases open in the Database tab.
+    pub(super) db: super::db::session::Databases,
     /// Another known_hosts file than `~/.ssh/known_hosts` (tests).
     pub known_hosts: Option<std::path::PathBuf>,
 }
@@ -123,6 +125,7 @@ impl Remotes {
 
     /// Drops the connection, e.g. after the server's settings changed.
     pub async fn forget(&self, id: &str) {
+        self.db_close(id);
         if let Some(c) = self.conns.lock().await.remove(id) {
             let _ = c.handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
         }
@@ -201,6 +204,11 @@ impl Remotes {
 
     pub(super) fn end_job(&self, key: &str) {
         self.jobs.lock().unwrap().remove(key);
+    }
+
+    /// How many running jobs have a key that starts with `prefix`.
+    pub fn count_jobs(&self, prefix: &str) -> usize {
+        self.jobs.lock().unwrap().iter().filter(|(k, tx)| k.starts_with(prefix) && !tx.is_closed()).count()
     }
 
     /// Stops every job whose key starts with `prefix`.
