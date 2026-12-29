@@ -148,6 +148,9 @@ pub struct Step {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
+    /// The settings that shape it, in the form's order: the plan leads to them.
+    #[serde(default)]
+    pub options: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -374,6 +377,14 @@ impl Recipe {
         for s in &self.steps {
             if s.when.as_deref().is_some_and(|w| !when_ok(w)) {
                 out.push(format!("step {}: when", s.id));
+            }
+            for k in s.options.iter().filter(|k| !has(k)) {
+                out.push(format!("step {}: option {k}", s.id));
+            }
+            // a step that's off must lead to something on the form: the setting that turns it on
+            let switch = s.when.as_deref().map(|w| w.split('=').next().unwrap_or(w));
+            if switch.is_some_and(|k| !s.options.iter().any(|o| o == k)) {
+                out.push(format!("step {}: options without its when", s.id));
             }
         }
         if let Some(h) = &self.host {

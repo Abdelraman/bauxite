@@ -109,13 +109,17 @@
 .rcp-steps { align-content: start; }
 .rcp-steps .step { padding: 4px 0; }
 .rcp-steps .step:not(:last-child)::before { top: 28px; bottom: -4px; }
-.rcp-steps .step button { all: unset; cursor: pointer; font-size: 13px; line-height: 1.35; border-radius: 4px; transition: color 0.15s, opacity 0.15s; }
-.rcp-steps .step button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rcp-steps .step button { all: unset; cursor: pointer; border-radius: 4px; transition: color 0.15s, opacity 0.15s; }
+.rcp-steps .step .rcp-step-go { font-size: 13px; line-height: 1.35; }
+.rcp-steps .step .rcp-step-script { width: 24px; height: 24px; display: grid; place-items: center; color: var(--muted); opacity: 0; }
+.rcp-steps .step:hover .rcp-step-script, .rcp-steps .step .rcp-step-script:focus-visible { opacity: 1; }
+.rcp-steps .step .rcp-step-script:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.rcp-steps .step .rcp-step-go:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rcp-steps .step button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .rcp-steps .step-mark { transition: opacity 0.15s; }
 .rcp-steps .step.off .step-mark { border-style: dashed; }
-.rcp-steps .step.off :is(button, .rcp-step-title) { color: var(--muted); opacity: 0.7; }
-.rcp-plan .step.off button { text-decoration: line-through; }
+.rcp-steps .step.off :is(.rcp-step-go, .rcp-step-title) { color: var(--muted); opacity: 0.7; }
+.rcp-plan .step.off .rcp-step-go { text-decoration: line-through; }
 .rcp-steps time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rcp-step-title { font-size: 13px; line-height: 1.35; }
 .rcp-steps .step.running .rcp-step-title { font-weight: 650; }

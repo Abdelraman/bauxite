@@ -122,6 +122,11 @@ export const Globe = ({ size }: P) => (
   </svg>
 );
 
+export const CodeIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="m8 7-5 5 5 5M16 7l5 5-5 5" />
+  </svg>
+);
 export const TerminalIcon = ({ size }: P) => (
   <svg {...base(size)}>
     <rect x="3" y="4" width="18" height="16" rx="2" />

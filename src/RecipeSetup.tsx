@@ -2,12 +2,30 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { errorText } from "./api";
 import DialogClose from "./DialogClose";
-import { Check, ChevronDown, ChevronLeft, Close, Copy, FileIcon, Play, Plus, Restart, Wand } from "./icons";
+import { Check, ChevronDown, ChevronLeft, Close, CodeIcon, Copy, FileIcon, Play, Plus, Restart, Wand } from "./icons";
 import { FileRow, Preflight, Recipe, recipeApi, RecipeOption, RecipeRun, RecipeStep, RecipeValue, RecipeValues, sudoAsk } from "./recipeApi";
 import {
   asText, choiceLabel, dangers, Draft, effective, fill, generatePassword, isComputed, isSaved, missing, numbers, restore, sections, supports, visible, whenMet,
 } from "./recipeForm";
 import { osShort, remoteApi, risky, ServerUse, unknownHostKey } from "./remoteApi";
+
+/** Brings a setting into view and puts the cursor in it. */
+function showOption(key: string) {
+  const el = document.getElementById(`rcp-opt-${key}`);
+  el?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  el?.querySelector<HTMLElement>("input, select, textarea, button:not(.rcp-help-btn)")?.focus({ preventScroll: true });
+}
+
+/** Tints settings for a moment, to point them out. */
+function flashOptions(keys: string[]) {
+  const tint = "color-mix(in srgb, var(--red) 11%, var(--paper))";
+  const on = { backgroundColor: tint, boxShadow: `0 0 0 8px ${tint}`, borderRadius: "4px" };
+  for (const key of keys) {
+    document
+      .getElementById(`rcp-opt-${key}`)
+      ?.animate([on, { ...on, offset: 0.55 }, { backgroundColor: "transparent", boxShadow: "0 0 0 8px transparent", borderRadius: "4px" }], { duration: 1800, easing: "ease-out" });
+  }
+}
 
 /** A recipe's settings beside the steps they lead to: change one and the plan changes with it. */
 export default function RecipeSetup({
@@ -100,9 +118,7 @@ export default function RecipeSetup({
   const go = () => {
     if (lacking.length > 0) {
       setNagging(true);
-      const el = document.getElementById(`rcp-opt-${lacking[0].key}`);
-      el?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-      el?.querySelector<HTMLElement>("input, select, textarea, button:not(.rcp-help-btn)")?.focus({ preventScroll: true });
+      showOption(lacking[0].key);
       return;
     }
     setReview(true);
@@ -188,11 +204,29 @@ export default function RecipeSetup({
             {recipe.steps.map((s, i) => {
               const off = isOff[i];
               const done = i < from && !off;
+              const shown = s.options.filter((k) => recipe.options.some((o) => o.key === k && whenMet(o.when, values)));
               return (
                 <li key={s.id} className={`step ${done ? "ok" : off ? "off" : ""}`}>
                   <span className="step-mark">{done ? <Check size={12} /> : nums[i]}</span>
-                  <button type="button" title={off ? "Turned off by the settings. Read its script" : "Read this step's script"} onClick={() => setScript(s)}>
-                    {s.title}
+                  {shown.length > 0 ? (
+                    <button
+                      type="button"
+                      className="rcp-step-go"
+                      title={off ? "Turned off. Go to its settings" : "Go to its settings"}
+                      onClick={() => {
+                        showOption(shown[0]);
+                        flashOptions(shown);
+                      }}
+                    >
+                      {s.title}
+                    </button>
+                  ) : (
+                    <span className="rcp-step-title" title="Nothing to set for this step">
+                      {s.title}
+                    </span>
+                  )}
+                  <button type="button" className="rcp-step-script" title="Read this step's script" aria-label={`Read the script of “${s.title}”`} onClick={() => setScript(s)}>
+                    <CodeIcon size={14} />
                   </button>
                 </li>
               );

@@ -48,15 +48,18 @@
   "steps": [
     {
       "id": "check",
-      "title": "Check the server and the dump"
+      "title": "Check the server and the dump",
+      "options": ["db_dump", "db_root_password"]
     },
     {
       "id": "database",
-      "title": "Prepare the database"
+      "title": "Prepare the database",
+      "options": ["db_name", "create_db", "db_replace"]
     },
     {
       "id": "import",
-      "title": "Import the dump"
+      "title": "Import the dump",
+      "options": ["db_dump"]
     }
   ]
 }

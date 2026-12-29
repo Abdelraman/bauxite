@@ -135,19 +135,23 @@
     {
       "id": "swap",
       "title": "Add swap",
-      "when": "swap"
+      "when": "swap",
+      "options": ["swap"]
     },
     {
       "id": "php-repo",
-      "title": "Add the PHP repository"
+      "title": "Add the PHP repository",
+      "options": ["php"]
     },
     {
       "id": "php",
-      "title": "Install PHP"
+      "title": "Install PHP",
+      "options": ["php", "php_ext"]
     },
     {
       "id": "opcache",
-      "title": "Tune OPcache"
+      "title": "Tune OPcache",
+      "options": ["php"]
     },
     {
       "id": "nginx",
@@ -155,40 +159,48 @@
     },
     {
       "id": "mariadb",
-      "title": "Install MariaDB"
+      "title": "Install MariaDB",
+      "options": ["db_root_password"]
     },
     {
       "id": "mariadb-root",
-      "title": "Set the MariaDB root password"
+      "title": "Set the MariaDB root password",
+      "options": ["db_root_password"]
     },
     {
       "id": "mariadb-tune",
-      "title": "Tune MariaDB and log slow queries"
+      "title": "Tune MariaDB and log slow queries",
+      "options": ["db_root_password"]
     },
     {
       "id": "redis",
       "title": "Install Redis",
-      "when": "redis"
+      "when": "redis",
+      "options": ["redis"]
     },
     {
       "id": "composer",
       "title": "Install Composer",
-      "when": "composer"
+      "when": "composer",
+      "options": ["composer"]
     },
     {
       "id": "supervisor",
       "title": "Install Supervisor",
-      "when": "supervisor"
+      "when": "supervisor",
+      "options": ["supervisor"]
     },
     {
       "id": "site",
       "title": "Create the Nginx site",
-      "when": "letsencrypt"
+      "when": "letsencrypt",
+      "options": ["letsencrypt", "domain", "www"]
     },
     {
       "id": "certbot",
       "title": "Get a Let's Encrypt certificate",
-      "when": "letsencrypt"
+      "when": "letsencrypt",
+      "options": ["letsencrypt", "domain", "www", "le_email"]
     }
   ]
 }

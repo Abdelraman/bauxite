@@ -39,7 +39,8 @@
     {
       "id": "workers",
       "title": "Restart Supervisor programs",
-      "when": "restart_workers"
+      "when": "restart_workers",
+      "options": ["restart_workers"]
     }
   ]
 }

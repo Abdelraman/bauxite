@@ -20,7 +20,7 @@ const FILLED: Record<string, object> = {
 };
 const recipes: Recipe[] = ["lemp", "laravel", "db-import", "php-update"]
   .map((id) => Object.values(files).find((r) => r.id === id))
-  .map((r) => ({ host: null, ...r, options: r.options.map((o: any) => ({ optional: false, required: false, ...FILLED[o.type], ...o })) }));
+  .map((r) => ({ host: null, ...r, options: r.options.map((o: any) => ({ optional: false, required: false, ...FILLED[o.type], ...o })), steps: r.steps.map((s: any) => ({ options: [], ...s })) }));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const DAY = 86400000;

@@ -31,7 +31,13 @@ export type RecipeOption = OptionBase &
     | { type: "files"; default: FileRow[]; env: boolean; single: boolean; maxMB: number | null }
   );
 
-export type RecipeStep = { id: string; title: string; when?: string };
+export type RecipeStep = {
+  id: string;
+  title: string;
+  when?: string;
+  /** Keys of the settings that shape it, in the form's order. */
+  options: string[];
+};
 export type RecipeCategory = "setup" | "deploy" | "maintain";
 export type Recipe = {
   id: string;

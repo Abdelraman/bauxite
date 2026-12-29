@@ -455,91 +455,111 @@
   "steps": [
     {
       "id": "check",
-      "title": "Check the server"
+      "title": "Check the server",
+      "options": ["repo", "branch", "db_root_password", "redis_server"]
     },
     {
       "id": "user",
-      "title": "Create the project user"
+      "title": "Create the project user",
+      "options": ["app_user", "app_user_password"]
     },
     {
       "id": "code",
-      "title": "Get the code from GitHub"
+      "title": "Get the code from GitHub",
+      "options": ["repo", "branch", "github_token", "base_dir"]
     },
     {
       "id": "env",
-      "title": "Set up .env"
+      "title": "Set up .env",
+      "options": ["app_title", "environment", "app_url", "s3", "s3_key", "s3_secret", "s3_region", "s3_bucket", "s3_url", "s3_endpoint", "redis_server", "redis_server_host", "redis_server_port", "redis_server_password"]
     },
     {
       "id": "database",
-      "title": "Create the database"
+      "title": "Create the database",
+      "options": ["db_name", "db_user", "db_password", "db_root_password"]
     },
     {
       "id": "import",
       "title": "Import the database dump",
-      "when": "import_db"
+      "when": "import_db",
+      "options": ["import_db", "db_dump", "db_replace"]
     },
     {
       "id": "composer",
-      "title": "Install Composer packages"
+      "title": "Install Composer packages",
+      "options": ["no_dev"]
     },
     {
       "id": "upload",
       "title": "Upload files",
-      "when": "upload_files"
+      "when": "upload_files",
+      "options": ["upload_files", "files"]
     },
     {
       "id": "laravel",
-      "title": "Set up Laravel"
+      "title": "Set up Laravel",
+      "options": ["migrate"]
     },
     {
       "id": "permissions",
-      "title": "Set file permissions"
+      "title": "Set file permissions",
+      "options": ["app_user", "base_dir"]
     },
     {
       "id": "runtime",
       "title": "Check the PHP runtime",
-      "when": "octane"
+      "when": "octane",
+      "options": ["octane", "octane_server", "octane_port"]
     },
     {
       "id": "octane-server",
       "title": "Install the Octane server",
-      "when": "octane"
+      "when": "octane",
+      "options": ["octane", "octane_server"]
     },
     {
       "id": "fpm",
-      "title": "Create the PHP-FPM pool"
+      "title": "Create the PHP-FPM pool",
+      "options": ["fpm_workers"]
     },
     {
       "id": "octane",
       "title": "Run Octane under Supervisor",
-      "when": "octane"
+      "when": "octane",
+      "options": ["octane", "octane_server", "octane_port", "octane_workers", "octane_max_requests"]
     },
     {
       "id": "nginx",
       "title": "Create the Nginx site",
-      "when": "nginx"
+      "when": "nginx",
+      "options": ["nginx", "domain", "www"]
     },
     {
       "id": "nginx-php",
-      "title": "Point Nginx at the PHP runtime"
+      "title": "Point Nginx at the PHP runtime",
+      "options": ["octane", "octane_server"]
     },
     {
       "id": "runtime-cleanup",
-      "title": "Remove the unused runtime"
+      "title": "Remove the unused runtime",
+      "options": ["octane", "octane_server"]
     },
     {
       "id": "supervisor",
-      "title": "Set up the Supervisor processes"
+      "title": "Set up the Supervisor processes",
+      "options": ["queue", "horizon_conf", "supervisor_conf", "reverb", "reverb_port", "reverb_app_id", "reverb_app_key", "reverb_app_secret"]
     },
     {
       "id": "scheduler",
       "title": "Set up the scheduler cron",
-      "when": "scheduler"
+      "when": "scheduler",
+      "options": ["scheduler"]
     },
     {
       "id": "https",
       "title": "Set up HTTPS with Let's Encrypt",
-      "when": "https"
+      "when": "https",
+      "options": ["https", "domain", "www"]
     }
   ]
 }
