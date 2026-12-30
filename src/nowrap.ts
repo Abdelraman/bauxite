@@ -5,18 +5,11 @@ import type { FitAddon } from "@xterm/addon-fit";
 const MAX_COLS = 500;
 
 /**
- * How long after a full-screen app leaves the alternate screen the lines behind it get their width back, in ms.
- * On every resize nano leaves that screen and enters it again. Over SSH the two can arrive apart: widening in
- * between resizes nano again, and it would flicker between both widths for good.
- */
-const LEAVE_DELAY = 250;
-
-/**
  * Keeps long lines on one row: the terminal is as wide as its longest line and `host` scrolls sideways.
  * The terminal must be opened in `box`, a `.term-wide` element inside `host`.
  *
- * With `shell`, the line being typed is left out: widening under the shell's line editor makes it redraw
- * over the output above, so a long command wraps until it runs. Full-screen apps (vim, htop) get the visible width.
+ * For read-only output (logs, deploys) only, never a shell: there the new width makes a full-screen app redraw,
+ * and its output would set the width again, without end.
  */
 export class NoWrap {
   private longest = 0; // longest logical line, in cells
@@ -24,11 +17,6 @@ export class NoWrap {
   private from: ReturnType<Terminal["registerMarker"]> | undefined;
   private rows = 0;
   private frame = 0;
-  /** a full-screen app has the terminal, or left it only just now */
-  private full = false;
-  /** a full-screen app just took over and hasn't been given the visible width yet */
-  private entered = false;
-  private leaving = 0;
   private readonly subs: { dispose(): void }[];
 
   constructor(
@@ -36,24 +24,20 @@ export class NoWrap {
     private readonly fit: FitAddon,
     private readonly host: HTMLElement,
     private readonly box: HTMLElement,
-    private readonly shell = false,
   ) {
-    this.subs = [term.onWriteParsed(() => this.schedule()), term.buffer.onBufferChange(() => this.switched())];
-    this.full = this.entered = shell && term.buffer.active.type === "alternate";
+    this.subs = [term.onWriteParsed(() => this.schedule()), term.buffer.onBufferChange(() => this.schedule())];
     host.addEventListener("scroll", this.pinScrollbar);
   }
 
   /** Fits rows to the host, and columns to the host or the longest line. */
   layout(): void {
-    const { term, host, box, full } = this;
+    const { term, host, box } = this;
     if (host.offsetParent === null) return;
-    // nothing to scroll to in a full-screen app; a scrollbar left from the wide lines would cost it a row for a moment
-    host.style.overflowX = full ? "hidden" : "";
     box.style.width = `${host.clientWidth}px`;
     const dims = this.fit.proposeDimensions();
     if (!dims || !Number.isFinite(dims.cols)) return;
     if (term.buffer.active.type === "normal") this.scan(); // output since the last frame
-    const cols = full ? dims.cols : Math.max(dims.cols, Math.min(this.longest, MAX_COLS));
+    const cols = Math.max(dims.cols, Math.min(this.longest, MAX_COLS));
     // cell width from the screen as drawn now (xterm repaints the new size a frame later)
     const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
     const cell = screen && term.cols ? screen.getBoundingClientRect().width / term.cols : 0;
@@ -75,18 +59,6 @@ export class NoWrap {
     this.pinScrollbar();
   }
 
-  /** Scrolls sideways just enough to show the cursor. */
-  revealCursor(): void {
-    const { term, host } = this;
-    const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
-    if (!screen || host.scrollWidth <= host.clientWidth) return;
-    const cell = screen.getBoundingClientRect().width / term.cols;
-    const x = term.buffer.active.cursorX * cell;
-    const margin = cell * 4;
-    if (x < host.clientWidth - margin * 2) host.scrollLeft = 0;
-    else if (x < host.scrollLeft + margin || x > host.scrollLeft + host.clientWidth - margin * 2) host.scrollLeft = x - host.clientWidth / 2;
-  }
-
   /** The output was cleared: back to the visible width. */
   reset(): void {
     this.forget();
@@ -96,7 +68,6 @@ export class NoWrap {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
-    clearTimeout(this.leaving);
     for (const s of this.subs) s.dispose();
     this.from?.dispose();
     this.host.removeEventListener("scroll", this.pinScrollbar);
@@ -108,34 +79,12 @@ export class NoWrap {
     this.from = undefined;
   }
 
-  private switched(): void {
-    if (this.shell) {
-      clearTimeout(this.leaving);
-      if (this.term.buffer.active.type === "alternate") {
-        if (!this.full) this.entered = true;
-        this.full = true;
-      } else
-        this.leaving = window.setTimeout(() => {
-          this.full = false;
-          this.layout();
-        }, LEAVE_DELAY);
-    }
-    this.schedule();
-  }
-
   private schedule(): void {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       const { term } = this;
-      if (term.buffer.active.type === "alternate") {
-        // Once, not on all its output: xterm rounds the grid to whole pixels, so a cell's size depends on how many
-        // there are, and at some widths 121 columns ask for 122 and 122 for 121. The app redraws on every resize,
-        // and that output would resize it again, without end. A new window size comes through layout() itself.
-        if (this.entered) this.layout();
-        this.entered = false;
-        return;
-      }
+      if (term.buffer.active.type === "alternate") return;
       const before = this.longest;
       // measure what's left after `clear`, so the extra width goes too
       const buf = term.buffer.active;
@@ -160,11 +109,7 @@ export class NoWrap {
     const { term } = this;
     const buf = term.buffer.active;
     const cursor = buf.baseY + buf.cursorY;
-    let end = cursor + 1; // rows below the cursor are blank screen, not output
-    if (this.shell) {
-      end = cursor;
-      while (end > 0 && buf.getLine(end)?.isWrapped) end--;
-    }
+    const end = cursor + 1; // rows below the cursor are blank screen, not output
     const measure = (i: number, end: number): number => {
       let head = i;
       while (i < end) {
@@ -189,8 +134,8 @@ export class NoWrap {
       measure(below, buf.length);
     }
     this.from?.dispose();
-    // a log's last line may still grow, so it's measured again; a shell's measured lines are finished
-    this.from = term.registerMarker((this.shell ? end : head) - cursor);
+    // the last line may still grow, so it's measured again
+    this.from = term.registerMarker(head - cursor);
   }
 
   /** xterm's own scrollbar sits at the far right of the wide grid; keep it at the visible edge. */

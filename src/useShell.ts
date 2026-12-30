@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ITheme, Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api, errorText, TermOutput } from "./api";
 import { Autosuggest } from "./autosuggest";
 import { copyOnSelect } from "./copySelect";
-import { NoWrap, wideBox } from "./nowrap";
+import { fitTerm } from "./fitTerm";
 
 export const THEME = {
   background: "#1b1b18",
@@ -56,7 +55,8 @@ export const LOCAL_IO: ShellIO = {
  * An xterm.js terminal wired to a backend PTY shell.
  * `open` starts the shell (given the terminal's size) and returns its id; a change
  * in `key` (or `restart()`) ends the shell and opens a fresh one.
- * Long lines stay on one row and the terminal scrolls sideways (`nowrap.ts`).
+ * Long lines wrap, as in any terminal. Only the window and the font set its size, never its output:
+ * a full-screen app redraws on every resize, so a resize caused by output could repeat without end.
  */
 export function useShell({
   open,
@@ -83,7 +83,6 @@ export function useShell({
 }) {
   const idRef = useRef<number | null>(null);
   const host = useRef<HTMLDivElement>(null);
-  const wideRef = useRef<NoWrap | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const [state, setState] = useState<ShellState>("starting");
   const [error, setError] = useState<string | null>(null);
@@ -122,17 +121,12 @@ export function useShell({
       scrollback: 5000,
       theme: themeRef.current,
     });
-    const fit = new FitAddon();
-    term.loadAddon(fit);
-    const box = wideBox(el);
-    term.open(box);
-    const wide = new NoWrap(term, fit, el, box, true);
-    wide.layout();
+    term.open(el);
+    fitTerm(term);
     // The slab finishes its layout (flex, fonts) a moment after mount: fit again then.
-    const settle = requestAnimationFrame(() => wide.layout());
-    document.fonts?.ready.then(() => !closed && wide.layout());
+    const settle = requestAnimationFrame(() => fitTerm(term));
+    document.fonts?.ready.then(() => !closed && fitTerm(term));
     termRef.current = term;
-    wideRef.current = wide;
     const suggest = suggestForRef.current ? new Autosuggest(term, suggestForRef.current) : null;
     suggestRef.current = suggest;
     setState("starting");
@@ -158,7 +152,6 @@ export function useShell({
     const input = term.onData((d) => {
       if (id === null) return;
       suggest?.feed(d);
-      wide.revealCursor();
       io.write(id, d).catch(() => {});
     });
     const titled = term.onTitleChange((t) => setTitle(t));
@@ -191,7 +184,7 @@ export function useShell({
         setState("ended");
       });
 
-    const ro = new ResizeObserver(() => wide.layout());
+    const ro = new ResizeObserver(() => fitTerm(term));
     ro.observe(el);
 
     return () => {
@@ -208,10 +201,7 @@ export function useShell({
       idRef.current = null;
       suggest?.dispose();
       suggestRef.current = null;
-      wide.dispose();
-      wideRef.current = null;
       term.dispose();
-      box.remove();
       termRef.current = null;
     };
   }, [key, run]);
@@ -222,7 +212,7 @@ export function useShell({
     if (!term || (term.options.fontSize === fontSize && term.options.lineHeight === lineHeight)) return;
     term.options.fontSize = fontSize;
     term.options.lineHeight = lineHeight;
-    wideRef.current?.layout();
+    fitTerm(term);
     suggestRef.current?.refresh();
   }, [fontSize, lineHeight]);
 
@@ -235,7 +225,7 @@ export function useShell({
   useEffect(() => {
     if (!active) return;
     requestAnimationFrame(() => {
-      wideRef.current?.layout();
+      if (termRef.current) fitTerm(termRef.current);
       termRef.current?.focus();
     });
   }, [active]);
