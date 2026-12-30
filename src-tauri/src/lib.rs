@@ -1059,6 +1059,20 @@ async fn recipe_preflight(
     Ok(found)
 }
 
+/// The apps on a server a recipe can delete, with what belongs to each.
+#[tauri::command]
+async fn recipe_apps(
+    app: AppHandle,
+    remotes: RemotesState<'_>,
+    recipes: RecipesState<'_>,
+    server_id: String,
+    recipe: String,
+    sudo: Option<String>,
+) -> Result<Vec<remote::recipes::delete::App>, String> {
+    let (_, s) = remote_server(&app, "", &server_id)?;
+    recipes.apps(&remotes, &s, &recipe, sudo).await
+}
+
 #[tauri::command]
 async fn recipe_start(app: AppHandle, remotes: RemotesState<'_>, recipes: RecipesState<'_>, start: remote::recipes::Start) -> Result<String, String> {
     let (_, s) = remote_server(&app, "", &start.server_id)?;
@@ -1901,6 +1915,7 @@ pub fn run() {
             recipe_script,
             recipe_form,
             recipe_preflight,
+            recipe_apps,
             recipe_start,
             recipe_stop,
             recipe_runs,

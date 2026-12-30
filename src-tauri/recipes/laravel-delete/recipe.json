@@ -1,0 +1,192 @@
+{
+  "id": "laravel-delete",
+  "name": "Delete a Laravel app",
+  "category": "delete",
+  "os": [
+    "debian"
+  ],
+  "description": "Deletes a Laravel project from a server with everything that belongs to it: its Nginx sites and HTTPS certificates, Supervisor programs (queue workers, Horizon, Reverb, Octane), cron jobs, PHP-FPM pool, Redis keys, database, files and Linux user. Backs it up on the server first unless you turn that off. Anything another project also uses stays. Its repository on GitHub, and files on S3, are never touched.",
+  "removes": {
+    "path": "{{app_dir}}",
+    "user": "{{app_user}}",
+    "dbUser": "{{db_user}}"
+  },
+  "options": [
+    {
+      "key": "app_dir",
+      "label": "Project",
+      "type": "text",
+      "hidden": true,
+      "required": true,
+      "section": "Project"
+    },
+    {
+      "key": "domains",
+      "label": "Domains",
+      "type": "text",
+      "hidden": true,
+      "optional": true
+    },
+    {
+      "key": "certs",
+      "label": "Certificates",
+      "type": "text",
+      "hidden": true,
+      "when": "delete_certs",
+      "optional": true
+    },
+    {
+      "key": "db_name",
+      "label": "Database",
+      "type": "text",
+      "hidden": true,
+      "when": "delete_db",
+      "optional": true
+    },
+    {
+      "key": "db_user",
+      "label": "Database user",
+      "type": "text",
+      "hidden": true,
+      "when": "delete_db",
+      "optional": true
+    },
+    {
+      "key": "app_user",
+      "label": "Linux user",
+      "type": "text",
+      "hidden": true,
+      "when": "delete_user",
+      "optional": true
+    },
+    {
+      "key": "backup",
+      "section": "Before deleting",
+      "label": "Back it up on the server first",
+      "type": "toggle",
+      "default": true,
+      "help": "Saves the database, the project's files (without vendor and node_modules) with its .env, and its server config in /var/backups/bauxite/<project>-<date>, readable by root only. If the backup fails, nothing is deleted.\nThe backup stays until you delete it yourself. The rest of the Linux user's home folder isn't in it."
+    },
+    {
+      "key": "delete_db",
+      "section": "What to delete",
+      "label": "Delete the database",
+      "type": "toggle",
+      "default": true,
+      "help": "Drops the database in the project's .env, and its database user unless that user has rights on other databases.\nOnly MariaDB or MySQL on this server. A database another project uses is never dropped."
+    },
+    {
+      "key": "delete_user",
+      "label": "Delete the Linux user",
+      "type": "toggle",
+      "default": true,
+      "help": "Deletes the user that owns the project, with its home folder. A user that can use sudo, owns another project or runs other programs always stays.\nIts login is then also removed from your servers in Bauxite."
+    },
+    {
+      "key": "delete_certs",
+      "label": "Delete the HTTPS certificates",
+      "type": "toggle",
+      "default": true,
+      "help": "Deletes the Let's Encrypt certificates its sites use, so certbot stops renewing them. One that another site or service uses stays. Turn it off if you're about to deploy to the same domain again."
+    },
+    {
+      "key": "db_root_password",
+      "label": "MariaDB root password",
+      "type": "secret",
+      "optional": true,
+      "when": "delete_db",
+      "help": "Only needed when root on the server can't log in to MariaDB without one. Filled in automatically when the PHP + Nginx + MariaDB recipe ran on this server from Bauxite."
+    }
+  ],
+  "steps": [
+    {
+      "id": "check",
+      "title": "Check what belongs to it",
+      "options": [
+        "app_dir"
+      ]
+    },
+    {
+      "id": "backup",
+      "title": "Back it up",
+      "when": "backup",
+      "options": [
+        "backup"
+      ]
+    },
+    {
+      "id": "nginx",
+      "title": "Remove its Nginx sites",
+      "options": [
+        "app_dir"
+      ]
+    },
+    {
+      "id": "supervisor",
+      "title": "Stop its Supervisor programs",
+      "options": [
+        "app_dir"
+      ]
+    },
+    {
+      "id": "cron",
+      "title": "Remove its cron jobs",
+      "options": [
+        "app_dir"
+      ]
+    },
+    {
+      "id": "fpm",
+      "title": "Remove its PHP-FPM pool",
+      "options": [
+        "app_dir"
+      ]
+    },
+    {
+      "id": "certs",
+      "title": "Delete its HTTPS certificates",
+      "when": "delete_certs",
+      "options": [
+        "delete_certs"
+      ]
+    },
+    {
+      "id": "redis",
+      "title": "Clear its Redis keys",
+      "options": [
+        "app_dir"
+      ]
+    },
+    {
+      "id": "database",
+      "title": "Drop its database",
+      "when": "delete_db",
+      "options": [
+        "delete_db",
+        "db_root_password"
+      ]
+    },
+    {
+      "id": "files",
+      "title": "Delete its files",
+      "options": [
+        "app_dir"
+      ]
+    },
+    {
+      "id": "user",
+      "title": "Delete its Linux user",
+      "when": "delete_user",
+      "options": [
+        "delete_user"
+      ]
+    },
+    {
+      "id": "verify",
+      "title": "Check that nothing is left",
+      "options": [
+        "app_dir"
+      ]
+    }
+  ]
+}

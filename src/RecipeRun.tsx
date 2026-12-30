@@ -129,7 +129,7 @@ export default function RecipeRunView({ id, active, servers, fontSize, lineHeigh
           )}
           {run && !running && server && (
             <button type="button" className="btn" onClick={() => onSetup(run, null)}>
-              <Pencil size={14} /> {run.state === "ok" ? "Run again" : "Start over"}
+              <Pencil size={14} /> {run.state !== "ok" ? "Start over" : run.recipeId === "laravel-delete" ? "Delete another" : "Run again"}
             </button>
           )}
           {run && !running && run.state !== "ok" && from >= 0 && server && (

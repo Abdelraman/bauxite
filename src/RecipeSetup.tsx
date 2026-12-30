@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { errorText } from "./api";
+import AppPicker from "./AppPicker";
 import DialogClose from "./DialogClose";
-import { Check, ChevronDown, ChevronLeft, Close, CodeIcon, Copy, FileIcon, Play, Plus, Restart, Wand } from "./icons";
+import { Check, ChevronDown, ChevronLeft, Close, CodeIcon, Copy, FileIcon, Play, Plus, Restart, Trash, Wand } from "./icons";
 import { FileRow, Preflight, Recipe, recipeApi, RecipeOption, RecipeRun, RecipeStep, RecipeValue, RecipeValues, sudoAsk } from "./recipeApi";
 import {
-  asText, choiceLabel, dangers, Draft, effective, fill, generatePassword, isComputed, isSaved, missing, numbers, restore, sections, supports, visible, whenMet,
+  asText, choiceLabel, dangers, Draft, effective, fill, generatePassword, isComputed, isSaved, missing, numbers, removesName, restore, sections, supports, visible, whenMet,
 } from "./recipeForm";
 import { osShort, remoteApi, risky, ServerUse, unknownHostKey } from "./remoteApi";
 
@@ -79,7 +80,8 @@ export default function RecipeSetup({
       .form(serverId, recipe.id)
       .then((f) => {
         if (!live) return;
-        const last = restore(recipe, f.values);
+        // the app a finished run deleted isn't there to delete again; a retry carries on with its own
+        const last = restore(recipe, recipe.removes ? (resume?.run.values ?? null) : f.values);
         onDraft({
           recipeId: recipe.id,
           serverId,
@@ -113,6 +115,12 @@ export default function RecipeSetup({
     // emptying a computed field hands it back to the recipe
     const edited = isComputed(o) ? [...mine.edited.filter((k) => k !== o.key), ...(v ? [o.key] : [])] : mine.edited;
     onDraft({ ...mine, values: next, edited });
+  };
+
+  // The picker answers after a while: what was changed since must stay.
+  const pick = (picked: RecipeValues) => {
+    const d = latest.current;
+    if (d?.recipeId === recipe.id && d.serverId === (serverId ?? "")) onDraft({ ...d, values: { ...d.values, ...picked } });
   };
 
   const go = () => {
@@ -150,6 +158,9 @@ export default function RecipeSetup({
                 </button>
               ))}
             </nav>
+          )}
+          {recipe.removes && (
+            <AppPicker key={serverId} recipe={recipe} server={mine ? server : null} values={values} fixed={!!resume} bad={nagging && lacking.some((o) => o.hidden)} onPick={pick} />
           )}
           {groups.map((g) => (
             <section key={g.name} id={`rcp-sec-${g.name}`} className="rcp-sec">
@@ -232,9 +243,9 @@ export default function RecipeSetup({
               );
             })}
           </ol>
-          <button type="button" className="btn primary rcp-go" disabled={!server || !mine || unsupported} onClick={go}>
-            {resume ? <Restart size={14} /> : <Play size={14} />}
-            {resume ? `Retry from step ${nums[from] ?? from + 1}` : "Review and run"}
+          <button type="button" className={`btn ${recipe.removes ? "danger" : "primary"} rcp-go`} disabled={!server || !mine || unsupported} onClick={go}>
+            {resume ? <Restart size={14} /> : recipe.removes ? <Trash size={14} /> : <Play size={14} />}
+            {resume ? `Retry from step ${nums[from] ?? from + 1}` : recipe.removes ? "Review and delete" : "Review and run"}
           </button>
           {nagging && lacking.length > 0 && (
             <p className="rcp-lacking" role="alert">
@@ -616,14 +627,17 @@ function ReviewDialog({
   };
 
   const harm = dangers(recipe, values);
-  const careful = harm.length > 0 || risky(server);
+  // deleting an app always asks for its name; the rest for the server's
+  const removes = removesName(recipe, values);
+  const careful = removes !== null || harm.length > 0 || risky(server);
+  const word = removes ?? server.label.trim();
   const count = recipe.steps.filter((s, i) => i >= from && whenMet(s.when, values)).length;
   const facts = visible(recipe, values).filter(
     (o) => ((o.type === "text" || o.type === "select") && asText(values[o.key])) || (o.type === "toggle" && values[o.key] === true),
   );
   const lines = facts.filter((o) => o.type !== "toggle");
   const on = facts.filter((o) => o.type === "toggle").map((o) => o.label);
-  const ready = check.at === "ready" && (!careful || typed.trim() === server.label.trim());
+  const ready = check.at === "ready" && (!careful || typed.trim() === word);
 
   const start = async () => {
     if (!ready || starting) return;
@@ -663,7 +677,7 @@ function ReviewDialog({
         <DialogClose onClose={onClose} disabled={starting} />
         <div>
           <h2 id="rcp-review-title">
-            Run on {server.label}?
+            {removes ? `Delete ${removes} from ${server.label}?` : `Run on ${server.label}?`}
           </h2>
           <p className="muted">
             {recipe.name}, {count} step{count === 1 ? "" : "s"}
@@ -745,10 +759,17 @@ function ReviewDialog({
             {harm.map((o) => (o.type === "select" ? `${o.label}: ${asText(values[o.key])}` : o.label)).join(" and ")} deletes the data that's in the database now.
           </div>
         )}
+        {removes && (
+          <div className="banner error rcp-harm">
+            {values.backup === true
+              ? "This can't be undone from here. The backup stays on the server, in /var/backups/bauxite."
+              : "This can't be undone, and the backup is off: nothing is kept."}
+          </div>
+        )}
         {careful && (
           <label>
             <span>
-              Type <span className="confirm-name">{server.label}</span> to confirm
+              Type <span className="confirm-name">{word}</span> to confirm
             </span>
             <input value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} autoComplete="off" />
           </label>
@@ -758,14 +779,14 @@ function ReviewDialog({
           <button type="button" className="btn" onClick={onClose} disabled={starting}>
             Cancel
           </button>
-          <button type="button" className={`btn ${harm.length ? "danger" : "primary"}`} disabled={!ready || starting} onClick={start}>
+          <button type="button" className={`btn ${harm.length || removes ? "danger" : "primary"}`} disabled={!ready || starting} onClick={start}>
             {starting ? (
               <>
                 <span className="spinner light" /> Starting…
               </>
             ) : (
               <>
-                <Play size={14} /> Run {count} step{count === 1 ? "" : "s"}
+                {removes ? <Trash size={14} /> : <Play size={14} />} {removes ? `Delete ${removes}` : `Run ${count} step${count === 1 ? "" : "s"}`}
               </>
             )}
           </button>

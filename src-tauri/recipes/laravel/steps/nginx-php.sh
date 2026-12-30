@@ -1,4 +1,5 @@
 # @include laravel-vars
+# @include nginx-backup
 resolve_runtime
 write_php_snippet
 sites=$(project_sites)
@@ -10,7 +11,8 @@ if [ -z "$sites" ]; then
   exit 0
 fi
 for conf in $sites; do
-  use_php_snippet "$conf"
+  backup_site "$conf"
+  use_php_snippet "$conf" || no_php_location "$conf"
   echo "$conf -> $RT (through $PHP_SNIP)"
 done
 nginx -t

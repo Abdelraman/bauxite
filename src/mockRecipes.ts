@@ -18,9 +18,9 @@ const FILLED: Record<string, object> = {
   toggle: { default: false },
   files: { default: [], env: false, single: false, maxMB: null },
 };
-const recipes: Recipe[] = ["lemp", "laravel", "db-import", "php-update"]
+const recipes: Recipe[] = ["lemp", "laravel", "db-import", "php-update", "laravel-delete"]
   .map((id) => Object.values(files).find((r) => r.id === id))
-  .map((r) => ({ host: null, ...r, options: r.options.map((o: any) => ({ optional: false, required: false, ...FILLED[o.type], ...o })), steps: r.steps.map((s: any) => ({ options: [], ...s })) }));
+  .map((r) => ({ host: null, removes: null, ...r, options: r.options.map((o: any) => ({ optional: false, required: false, hidden: false, ...FILLED[o.type], ...o })), steps: r.steps.map((s: any) => ({ options: [], ...s })) }));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const DAY = 86400000;
@@ -66,6 +66,16 @@ export async function recipeMock(cmd: string, args: any, emit: (e: string, p: un
       sudoOk = true;
       return { os: server(args.serverId)?.os ?? { id: "ubuntu", idLike: "debian", name: "Ubuntu", version: "24.04", pretty: "Ubuntu 24.04.1 LTS" }, root: "sudo" };
     }
+    case "recipe_apps":
+      await sleep(1200);
+      if (!sudoOk && args.sudo !== "sudo") throw `SUDO_PASSWORD|${args.sudo ? "sudo didn't accept that password" : "sudo asks forge for a password on this server"}`;
+      sudoOk = true;
+      if (q.get("recipe") === "down") throw "Timed out connecting to forge@203.0.113.24";
+      return q.has("noapps") ? [] : [
+        { path: "/var/www/dine", domains: ["dine.example.com", "www.dine.example.com"], certs: ["dine.example.com"], env: "production", runtime: "octane-frankenphp", size: 1.9e9, user: "dine_production_user", userStays: "", dbName: "dine_production", dbUser: "dine_production_user", dbStays: "" },
+        { path: "/var/www/dine_test", domains: ["test.dine.example.com"], certs: ["test.dine.example.com"], env: "staging", runtime: "php-fpm", size: 4.1e8, user: "dine_test_user", userStays: "", dbName: "dine_test", dbUser: "dine_test_user", dbStays: "" },
+        { path: "/home/forge/blog", domains: [], certs: [], env: "local", runtime: "", size: 9.3e7, user: "forge", userStays: "it can use sudo", dbName: "", dbUser: "", dbStays: "SQLite: a file in the project folder" },
+      ];
     case "recipe_start": {
       await sleep(600);
       const s = args.start as RecipeStart;

@@ -4,6 +4,7 @@
 //! the UI reads where it stands ([`Recipes::snapshot`]) and follows from there.
 
 pub mod catalog;
+pub mod delete;
 pub mod history;
 pub mod model;
 pub mod root;

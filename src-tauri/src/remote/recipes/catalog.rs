@@ -1,7 +1,7 @@
 //! The recipes that ship with Bauxite, from `src-tauri/recipes/`.
 //!
 //! `<id>/recipe.json` is the form and the list of steps; `<id>/steps/<step>.sh` is each
-//! step's bash. A line `# @include <name>` stands for `lib/<name>.sh`.
+//! step's bash. A recipe that deletes an app also has `<id>/apps.sh`, which lists them. A line `# @include <name>` stands for `lib/<name>.sh`.
 //!
 //! Many of the files and markers these scripts leave on a server are named after Termy,
 //! where they come from. They must stay: servers set up from Termy have them already, and
@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 static FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/recipe_files.rs"));
 
 /// In the order they're listed.
-const ORDER: [&str; 4] = ["lemp", "laravel", "db-import", "php-update"];
+const ORDER: [&str; 5] = ["lemp", "laravel", "db-import", "php-update", "laravel-delete"];
 
 fn file(path: &str) -> Option<&'static str> {
     FILES.iter().find(|(p, _)| *p == path).map(|(_, t)| t.strip_suffix('\n').unwrap_or(t))
@@ -52,6 +52,11 @@ pub fn script(recipe: &str, step: &str) -> Result<String, String> {
     compose(file(&format!("{recipe}/steps/{step}.sh")).ok_or("That step doesn't exist")?)
 }
 
+/// The script that lists the apps a recipe can delete.
+pub fn apps_script(recipe: &str) -> Result<String, String> {
+    compose(file(&format!("{recipe}/apps.sh")).ok_or("This recipe has no apps to list")?)
+}
+
 /// A step's script to read: its own lines, with the shared parts left as a note.
 pub fn own_script(recipe: &str, step: &str) -> Result<String, String> {
     let own = file(&format!("{recipe}/steps/{step}.sh")).ok_or("That step doesn't exist")?;
@@ -87,6 +92,7 @@ mod tests {
                     FILES.iter().any(|(_, t)| t.lines().any(|l| l == line))
                 }
                 [id, "recipe.json"] => ORDER.contains(&id),
+                [id, "apps.sh"] => find(id).unwrap().removes.is_some(),
                 [id, "steps", f] => find(id).unwrap().steps.iter().any(|s| format!("{}.sh", s.id) == f),
                 _ => false,
             };
@@ -108,16 +114,18 @@ mod tests {
     fn scripts_parse() {
         use std::io::Write;
         for r in all() {
-            for s in &r.steps {
+            let steps = r.steps.iter().map(|s| (s.id.as_str(), script(&r.id, &s.id).unwrap()));
+            let apps = r.removes.iter().map(|_| ("apps", apps_script(&r.id).unwrap()));
+            for (id, text) in steps.chain(apps) {
                 let mut c = std::process::Command::new("bash")
                     .args(["-n"])
                     .stdin(std::process::Stdio::piped())
                     .stderr(std::process::Stdio::piped())
                     .spawn()
                     .unwrap();
-                c.stdin.take().unwrap().write_all(script(&r.id, &s.id).unwrap().as_bytes()).unwrap();
+                c.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
                 let out = c.wait_with_output().unwrap();
-                assert!(out.status.success(), "{}/{}: {}", r.id, s.id, String::from_utf8_lossy(&out.stderr));
+                assert!(out.status.success(), "{}/{id}: {}", r.id, String::from_utf8_lossy(&out.stderr));
             }
         }
     }

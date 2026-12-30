@@ -88,6 +88,31 @@
 .rcp-file-pick { min-width: 0; justify-content: flex-start; }
 .rcp-file-pick span { overflow: hidden; text-overflow: ellipsis; }
 
+/* ---------- picking an app to delete ---------- */
+.app-pick > h2 { display: flex; align-items: baseline; gap: 10px; }
+.app-pick .rcp-need { font-size: 12.5px; letter-spacing: 0; }
+.app-look { display: flex; align-items: center; gap: 10px; min-height: 56px; font-size: 13.5px; }
+.app-fixed { font-size: 13.5px; }
+.app-list { border-top: 1px solid var(--line); }
+.app-pick.bad .app-list { border-color: var(--red); }
+.app { border-bottom: 1px solid var(--line); transition: background 0.12s; }
+.app:not(.on):hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.app.on { background: color-mix(in srgb, var(--red) 6%, transparent); }
+.app-row { display: flex; align-items: center; gap: 14px; padding: 12px; cursor: pointer; color: var(--ink); font-weight: 400; }
+.app-row input[type="radio"] { width: 16px; min-width: 0; height: 16px; margin: 0; padding: 0; flex: none; accent-color: var(--red); }
+.app-row:has(input:focus-visible) { outline: 2px solid var(--red); outline-offset: -2px; border-radius: 8px; }
+.app-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.app-main strong { font-size: 14px; font-weight: 600; }
+.app-main .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-side { display: grid; justify-items: end; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.app-side small { font-size: 12px; }
+.app-owns { margin: 0; padding: 0 12px 14px 42px; font-size: 13px; }
+.app-owns > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; padding: 3px 0; }
+.app-owns dt { color: var(--muted); }
+.app-owns dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.app-owns .stays dd { font-weight: 400; color: var(--muted); }
+.app-owns small { display: block; font-size: 12px; }
+
 /* ---------- the plan ---------- */
 .rcp-plan {
   position: sticky; top: 8px; display: flex; flex-direction: column; max-height: calc(100vh - 60px);

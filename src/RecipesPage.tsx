@@ -12,6 +12,7 @@ const GROUPS: { id: RecipeCategory; title: string }[] = [
   { id: "setup", title: "Set up a server" },
   { id: "deploy", title: "Deploy an app" },
   { id: "maintain", title: "Keep it up to date" },
+  { id: "delete", title: "Delete an app" },
 ];
 
 /** What a row says next to the name; the full description is on the recipe itself. */
@@ -20,6 +21,7 @@ const SHORT: Record<string, string> = {
   laravel: "Its own user, database and .env, then Nginx, HTTPS, queues, Reverb, Octane and the scheduler",
   "db-import": "A .sql, .gz, .zip, .xz or .zst dump from this Mac into a database on the server",
   "php-update": "Every installed PHP version to its newest patch, then restarts what runs on it",
+  "laravel-delete": "Its files, database, Nginx site, certificates, workers, cron and user, with a backup first",
 };
 
 type View =
@@ -117,7 +119,7 @@ export default function RecipesPage({
       <header className="page-head">
         <div>
           <h1>Recipes</h1>
-          <p className="lead">Set up a server, put an app on it, or keep it up to date. You see every step before it runs.</p>
+          <p className="lead">Set up a server, put an app on it, keep it up to date, or delete an app. You see every step before it runs.</p>
         </div>
       </header>
       {error && <div className="banner error">{error}</div>}

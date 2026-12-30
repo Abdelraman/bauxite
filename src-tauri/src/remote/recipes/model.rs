@@ -9,6 +9,7 @@ pub enum Category {
     Setup,
     Deploy,
     Maintain,
+    Delete,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,6 +25,9 @@ pub struct Recipe {
     pub host: Option<HostTemplate>,
     /// The app it puts on the server, so a project here can be linked to it.
     pub link: Option<LinkTemplate>,
+    /// It deletes an app: the form starts by picking one from the server, and the app's
+    /// name is typed before it runs.
+    pub removes: Option<RemoveTemplate>,
     pub options: Vec<Opt>,
     pub steps: Vec<Step>,
 }
@@ -48,6 +52,15 @@ pub struct LinkTemplate {
     pub horizon: String,
 }
 
+/// What's gone after a successful run, so what Bauxite keeps for it goes too.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemoveTemplate {
+    pub path: String,
+    pub user: String,
+    pub db_user: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Opt {
@@ -67,6 +80,9 @@ pub struct Opt {
     /// A text that must be filled in although it has no condition.
     #[serde(default)]
     pub required: bool,
+    /// Filled in by picking an app, not typed.
+    #[serde(default)]
+    pub hidden: bool,
     /// The value (as text) that destroys data on the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub danger: Option<String>,
@@ -340,6 +356,12 @@ impl Recipe {
             .collect()
     }
 
+    /// The name to type before a recipe that deletes an app runs.
+    pub fn removes_name(&self, values: &Values) -> Option<String> {
+        let path = fill(&self.removes.as_ref()?.path, values);
+        Some(path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string())
+    }
+
     /// Mistakes in the recipe itself; the tests run it on every built-in.
     #[cfg(test)]
     pub fn problems(&self) -> Vec<String> {
@@ -395,6 +417,11 @@ impl Recipe {
         if let Some(l) = &self.link {
             if !template(&l.repo) || !template(&l.path) || !when_ok(&l.octane) || !when_ok(&l.horizon) {
                 out.push("link template".into());
+            }
+        }
+        if let Some(r) = &self.removes {
+            if ![&r.path, &r.user, &r.db_user].into_iter().all(|t| template(t)) {
+                out.push("removes template".into());
             }
         }
         out

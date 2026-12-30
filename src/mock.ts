@@ -323,7 +323,7 @@ export function installMocks() {
           return null;
         }
         // ---- recipes (?recipe=fail, sudo, hostkey, down) ----
-        case "recipes_list": case "recipe_script": case "recipe_form": case "recipe_preflight": case "recipe_start":
+        case "recipes_list": case "recipe_script": case "recipe_form": case "recipe_preflight": case "recipe_apps": case "recipe_start":
         case "recipe_stop": case "recipe_runs": case "recipe_run": case "recipe_suggest_project": case "recipe_link_project":
           return recipeMock(cmd, args, emit, (id) => remoteServers.find((x) => x.id === id));
         // ---- databases (?db=login, slow, empty) ----

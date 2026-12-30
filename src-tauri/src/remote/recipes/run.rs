@@ -7,7 +7,7 @@ use super::history::{self, AppLink, Run, State, StepRun, Upload};
 use super::model::{env_name, fill, text, when_met, FileRow, Kind, Recipe, Value, Values};
 use super::root::{self, exec_root, Root};
 use super::trace::{Mask, Trace, MARK};
-use super::{catalog, secret_account};
+use super::{catalog, delete, secret_account};
 use crate::term::utf8_split;
 use russh::ChannelMsg;
 use serde::{Deserialize, Serialize};
@@ -204,6 +204,22 @@ impl Recipes {
         Ok(found)
     }
 
+    /// The apps on a server that a recipe can delete.
+    pub async fn apps(&self, remotes: &Remotes, s: &RemoteServer, recipe_id: &str, sudo: Option<String>) -> Result<Vec<delete::App>, String> {
+        let recipe = catalog::find(recipe_id)?;
+        let script = catalog::apps_script(recipe_id)?;
+        let conn = remotes.get(s).await?;
+        let typed = sudo.clone();
+        let (_, root) = checks(remotes, &conn, s, recipe, sudo).await?;
+        if let (Some(p), Root::SudoPassword(_)) = (typed, &root) {
+            config::set_secret(&root::sudo_account(&s.id), &p)?;
+        }
+        let got = tokio::time::timeout(Duration::from_secs(90), exec_root(&conn, &root, &script))
+            .await
+            .map_err(|_| format!("{} took too long to list its projects", s.label))??;
+        delete::parse(&got.out).ok_or_else(|| format!("Couldn't list the projects on {}: {}", s.label, got.err))
+    }
+
     pub fn stop(&self, remotes: &Remotes, s: &RemoteServer) {
         remotes.stop_job(&job(s));
     }
@@ -230,6 +246,12 @@ impl Recipes {
         let dangers = recipe.dangers(&start.values);
         if !dangers.is_empty() && start.confirm.as_deref().map(str::trim) != Some(s.label.trim()) {
             return Err(format!("{} will delete data. Type the server's name to go ahead.", dangers.join(" and ")));
+        }
+
+        if let Some(name) = recipe.removes_name(&start.values) {
+            if start.confirm.as_deref().map(str::trim) != Some(name.as_str()) {
+                return Err(format!("This deletes {name}. Type its name to go ahead."));
+            }
         }
 
         let mut steps: Vec<StepRun> = recipe.steps.iter().map(|x| StepRun { title: x.title.clone(), ..Default::default() }).collect();
@@ -295,8 +317,14 @@ impl Recipes {
 
         let (me, remotes, run_id) = (Arc::clone(self), Arc::clone(remotes), id.clone());
         tauri::async_runtime::spawn(async move {
+            let gone = recipe.removes.as_ref().map(|r| delete::Gone::new(r, &start.values));
+            let from_server = s.clone();
             let job = Job { conn, root, s, recipe, values: start.values, from: start.from, live: Arc::clone(&live), stop, files: None };
             let (state, message) = job.run().await;
+            if let Some(gone) = gone.filter(|_| state == State::Ok) {
+                let notes = gone.tidy(&remotes, &live.config_dir, &from_server, |line| live.log_has(line)).await;
+                live.update(|r| r.notes.extend(notes));
+            }
             live.update(|r| {
                 r.state = state;
                 r.message = message;
@@ -786,6 +814,17 @@ mod tests {
         v = laravel();
         v.insert("migrate".into(), Value::Text("migrate:fresh --seed".into()));
         assert_eq!(r.dangers(&v), ["Migrations"]);
+    }
+
+    #[test]
+    fn deleting_an_app_is_checked() {
+        let r = catalog::find("laravel-delete").unwrap();
+        let mut v = values(r#"{"app_dir":"/var/www/dine_test","delete_db":true,"db_name":"","backup":true}"#);
+        r.check(&v).unwrap();
+        assert_eq!(r.removes_name(&v).unwrap(), "dine_test");
+        v.insert("app_dir".into(), Value::Text(String::new()));
+        assert_eq!(r.check(&v).unwrap_err(), "Fill in: Project");
+        assert_eq!(catalog::find("laravel").unwrap().removes_name(&laravel()), None);
     }
 
     #[test]

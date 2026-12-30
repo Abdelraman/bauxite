@@ -152,10 +152,14 @@ export function sections(recipe: Recipe, values: RecipeValues): { name: string; 
   const out: { name: string; options: RecipeOption[] }[] = [];
   for (const o of recipe.options) {
     if (o.section || out.length === 0) out.push({ name: o.section ?? "Settings", options: [] });
-    if (whenMet(o.when, values)) out[out.length - 1].options.push(o);
+    if (!o.hidden && whenMet(o.when, values)) out[out.length - 1].options.push(o);
   }
   return out.filter((s) => s.options.length > 0);
 }
+
+/** The name typed to confirm a recipe that deletes an app. */
+export const removesName = (recipe: Recipe, values: RecipeValues) =>
+  recipe.removes ? (fill(recipe.removes.path, values).split("/").filter(Boolean).pop() ?? "") : null;
 
 /** null until the server's system is known. */
 export const supports = (recipe: Recipe, os: ServerOs | null | undefined): boolean | null =>

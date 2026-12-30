@@ -17,6 +17,8 @@ type OptionBase = {
   when?: string;
   optional: boolean;
   required: boolean;
+  /** Filled in by picking an app from the server, not typed. */
+  hidden: boolean;
   /** The value, as text, that destroys data. */
   danger?: string;
 };
@@ -38,7 +40,7 @@ export type RecipeStep = {
   /** Keys of the settings that shape it, in the form's order. */
   options: string[];
 };
-export type RecipeCategory = "setup" | "deploy" | "maintain";
+export type RecipeCategory = "setup" | "deploy" | "maintain" | "delete";
 export type Recipe = {
   id: string;
   name: string;
@@ -47,6 +49,8 @@ export type Recipe = {
   os: string[];
   description: string;
   host: { label: string; username: string } | null;
+  /** It deletes an app picked from the server. */
+  removes: { path: string; user: string; dbUser: string } | null;
   options: RecipeOption[];
   steps: RecipeStep[];
 };
@@ -84,6 +88,22 @@ export type RecipeStart = {
   from: number;
   confirm: string | null;
 };
+/** An app on a server, with what belongs to it. Empty: there's none, or it isn't known. */
+export type ServerApp = {
+  path: string;
+  domains: string[];
+  certs: string[];
+  env: string;
+  runtime: string;
+  size: number | null;
+  user: string;
+  /** Why the user has to stay; empty when it can go. */
+  userStays: string;
+  dbName: string;
+  dbUser: string;
+  /** Why there's no database to delete. */
+  dbStays: string;
+};
 export type Preflight = { os: ServerOs | null; root: "root" | "sudo" | "sudo-password" };
 
 export const recipeApi = {
@@ -92,6 +112,7 @@ export const recipeApi = {
   /** The last run's values on this server, and which secrets are remembered for it. */
   form: (serverId: string, recipe: string) => invoke<{ values: RecipeValues | null; saved: string[] }>("recipe_form", { serverId, recipe }),
   preflight: (serverId: string, recipe: string, sudo?: string) => invoke<Preflight>("recipe_preflight", { serverId, recipe, sudo: sudo ?? null }),
+  apps: (serverId: string, recipe: string, sudo?: string) => invoke<ServerApp[]>("recipe_apps", { serverId, recipe, sudo: sudo ?? null }),
   start: (start: RecipeStart) => invoke<string>("recipe_start", { start }),
   stop: (serverId: string) => invoke<void>("recipe_stop", { serverId }),
   runs: () => invoke<RecipeRun[]>("recipe_runs"),

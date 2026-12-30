@@ -231,12 +231,52 @@ proxy_pass http://127.0.0.1:$OPORT\$request_uri;
 SNIP
   fi
 }
-# make a site's PHP location(s) include the snippet instead of their own fastcgi_pass lines
+# make the PHP location(s) of the site file $1 include the snippet instead of their own fastcgi_pass
+# lines. Otherwise the file is untouched: returns 1 when it has no PHP location, 2 when it can't be read
 use_php_snippet() {
-  local conf=$1
+  local conf=$1 new rc=0
   command -v perl >/dev/null || apt-get install -y perl
-  SNIP="$PHP_SNIP" perl -0pi -e 's/(location\s[^{}]*\{)[^{}]*fastcgi_pass[^{}]*\}/$1\n        include $ENV{SNIP};\n    }/g' "$conf"
-  grep -qF "include $PHP_SNIP;" "$conf" \
-    || fail "$conf has no PHP location (a location with fastcgi_pass, or include $PHP_SNIP); add one by hand"
+  new=$(mktemp)
+  SNIP="$PHP_SNIP" perl -0777 - "$conf" > "$new" <<'PERL' || rc=$?
+use strict;
+use warnings;
+sub bad { print STDERR "unbalanced braces\n"; exit 2 }
+my $snip = $ENV{SNIP};
+my $t = <>;
+$t = '' unless defined $t;
+# walk the directives, skipping comments and quotes; a fastcgi_pass belongs to the location around it,
+# also from inside an if
+my (@open, @php, $done);
+my $from = 0;
+while ($t =~ /\G(?:((?<![^\s;{}])\#[^\n]*)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|\$\{\w+\}|([{};])|.)/gs) {
+  if (defined $1) { $from = pos($t) if substr($t, $from, $-[1] - $from) !~ /\S/; next; }
+  next unless defined $2;
+  my $head = substr($t, $from, $-[2] - $from);
+  $from = pos($t);
+  if ($2 eq '{') { push @open, { location => $head =~ /^\s*location\s/ ? 1 : 0, body => pos($t) }; }
+  elsif ($2 eq '}') {
+    my $b = pop @open or bad();
+    push @php, [$b->{body}, $-[2]] if $b->{php};
+  }
+  elsif ($head =~ /^\s*fastcgi_pass\s/) {
+    my ($l) = grep { $_->{location} } reverse @open;
+    $l->{php} = 1 if $l;
+  }
+  elsif ($head =~ /^\s*include\s+["']?\Q$snip\E["']?\s*$/) { $done = 1; }
 }
-
+bad() if @open;
+# the outermost ones, last first so the positions stay right
+my @outer = grep { my $p = $_; !grep { $_->[0] < $p->[0] && $_->[1] > $p->[1] } @php } @php;
+exit 1 unless @outer || $done;
+substr($t, $_->[0], $_->[1] - $_->[0]) = "\n        include $snip;\n    " for sort { $b->[0] <=> $a->[0] } @outer;
+print $t;
+PERL
+  if [ "$rc" -ne 0 ]; then
+    rm -f "$new"
+    [ "$rc" -eq 1 ] || return 2
+    return 1
+  fi
+  cmp -s "$new" "$conf" || cat "$new" > "$conf"
+  rm -f "$new"
+}
+no_php_location() { fail "$1 has no PHP location (a location with fastcgi_pass, or include $PHP_SNIP); add one by hand"; }

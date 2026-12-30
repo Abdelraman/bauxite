@@ -5,6 +5,7 @@ if [ -z "$NGINX" ] || [ -z "$DOMAIN" ]; then
 fi
 
 # @include nginx-site
+# @include nginx-backup
 command -v certbot >/dev/null || fail "HTTPS is on, but certbot isn't installed, so $DOMAIN is served over http only.
 Run the PHP + Nginx + MariaDB recipe with Let's Encrypt on for $DOMAIN, then this recipe again (or turn HTTPS off)."
 cert="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
@@ -20,6 +21,7 @@ Behind Cloudflare's proxy (orange cloud), set the records to DNS only while cert
 Then run this recipe again."
 fi
 conf="/etc/nginx/sites-available/$DOMAIN"
+backup_site "$conf"
 # a site that can't be laid out but already has HTTPS is left serving as it is
 site_layout "$conf" https || grep -qE '^[[:space:]]*listen[^;#]*443' "$conf" || fail "The certificate is there, but the site wasn't moved to HTTPS"
 # names without an HTTPS site of their own (www., the server's IP, a domain not set up yet) would get the
