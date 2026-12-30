@@ -26,6 +26,8 @@ export class NoWrap {
   private frame = 0;
   /** a full-screen app has the terminal, or left it only just now */
   private full = false;
+  /** a full-screen app just took over and hasn't been given the visible width yet */
+  private entered = false;
   private leaving = 0;
   private readonly subs: { dispose(): void }[];
 
@@ -37,7 +39,7 @@ export class NoWrap {
     private readonly shell = false,
   ) {
     this.subs = [term.onWriteParsed(() => this.schedule()), term.buffer.onBufferChange(() => this.switched())];
-    this.full = shell && term.buffer.active.type === "alternate";
+    this.full = this.entered = shell && term.buffer.active.type === "alternate";
     host.addEventListener("scroll", this.pinScrollbar);
   }
 
@@ -109,8 +111,10 @@ export class NoWrap {
   private switched(): void {
     if (this.shell) {
       clearTimeout(this.leaving);
-      if (this.term.buffer.active.type === "alternate") this.full = true;
-      else
+      if (this.term.buffer.active.type === "alternate") {
+        if (!this.full) this.entered = true;
+        this.full = true;
+      } else
         this.leaving = window.setTimeout(() => {
           this.full = false;
           this.layout();
@@ -125,7 +129,11 @@ export class NoWrap {
       this.frame = 0;
       const { term } = this;
       if (term.buffer.active.type === "alternate") {
-        if (this.shell) this.layout();
+        // Once, not on all its output: xterm rounds the grid to whole pixels, so a cell's size depends on how many
+        // there are, and at some widths 121 columns ask for 122 and 122 for 121. The app redraws on every resize,
+        // and that output would resize it again, without end. A new window size comes through layout() itself.
+        if (this.entered) this.layout();
+        this.entered = false;
         return;
       }
       const before = this.longest;
