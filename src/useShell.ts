@@ -3,9 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { ITheme, Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, errorText, TermOutput } from "./api";
 import { Autosuggest } from "./autosuggest";
+import { copyOnSelect } from "./copySelect";
 import { NoWrap, wideBox } from "./nowrap";
 
 export const THEME = {
@@ -162,24 +162,7 @@ export function useShell({
       io.write(id, d).catch(() => {});
     });
     const titled = term.onTitleChange((t) => setTitle(t));
-    // Copy on select, like iTerm: the selection goes to the clipboard when the mouse is released.
-    let copyTimer: ReturnType<typeof setTimeout> | undefined;
-    let hideTimer: ReturnType<typeof setTimeout> | undefined;
-    const select = term.onSelectionChange(() => {
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        const text = term.getSelection();
-        if (!text.trim()) return;
-        writeText(text)
-          .catch(() => navigator.clipboard?.writeText(text))
-          .then(() => {
-            setCopied(true);
-            clearTimeout(hideTimer);
-            hideTimer = setTimeout(() => setCopied(false), 1400);
-          })
-          .catch(() => {});
-      }, 120);
-    });
+    const stopCopy = copyOnSelect(term, setCopied);
     const resize = term.onResize(({ cols, rows }) => id !== null && io.resize(id, cols, rows).catch(() => {}));
 
     let asked = { cols: 0, rows: 0 };
@@ -217,9 +200,7 @@ export function useShell({
       ro.disconnect();
       input.dispose();
       titled.dispose();
-      select.dispose();
-      clearTimeout(copyTimer);
-      clearTimeout(hideTimer);
+      stopCopy();
       resize.dispose();
       unOut.then((f) => f());
       unExit.then((f) => f());

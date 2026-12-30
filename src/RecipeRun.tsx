@@ -6,6 +6,7 @@ import { recipeApi, RecipeEvent, RecipeRun } from "./recipeApi";
 import { duration, numbers } from "./recipeForm";
 import { formatBytes, newServer, ServerUse } from "./remoteApi";
 import { useRemoteLook } from "./remoteTheme";
+import { Copied } from "./copySelect";
 import { useLogTerm } from "./useLogTerm";
 
 type Props = {
@@ -197,6 +198,7 @@ export default function RecipeRunView({ id, active, servers, fontSize, lineHeigh
               )}
             </span>
             <span className="spacer" />
+            <Copied show={log.copied} />
             <span className="console-env">{run?.serverLabel}</span>
           </div>
           <div className="term" ref={log.host} />

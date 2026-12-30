@@ -5,6 +5,7 @@ import { Check, Pencil, Restart, Rocket, Stop } from "./icons";
 import { DeployEvent, remoteApi, RemoteServer, risky, StepState, unknownHostKey } from "./remoteApi";
 import RemoteGitAccess from "./RemoteGitAccess";
 import { useRemoteLook } from "./remoteTheme";
+import { Copied } from "./copySelect";
 import { useLogTerm } from "./useLogTerm";
 import DialogClose from "./DialogClose";
 
@@ -189,6 +190,7 @@ function DeployRunner({
             {running ? <>Deploying to {server.host}…</> : result ? <>Last deploy output</> : <>Output appears here when you deploy</>}
           </span>
           <span className="spacer" />
+          <Copied show={log.copied} />
           <span className="console-env">{server.label}</span>
         </div>
         <div className="term" ref={log.host} />

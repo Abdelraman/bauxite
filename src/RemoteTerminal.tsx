@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { errorText } from "./api";
-import { Check, Cloud, Refresh } from "./icons";
+import { Cloud, Refresh } from "./icons";
 import { REMOTE_IO, remoteApi, RemoteServer, unknownHostKey } from "./remoteApi";
 import { useRemoteLook } from "./remoteTheme";
+import { Copied } from "./copySelect";
 import { useShell } from "./useShell";
 
 /** An SSH shell on the server, opened in the project's folder there. No one-click commands: nothing runs on a live server by a stray click. */
@@ -75,13 +76,7 @@ export default function RemoteTerminal({
           )}
         </span>
         <span className="spacer" />
-        <span className={`copied ${copied ? "show" : ""}`} aria-live="polite">
-          {copied && (
-            <>
-              <Check size={13} /> Copied
-            </>
-          )}
-        </span>
+        <Copied show={copied} />
         <span className="console-env">{server.label}</span>
         {state === "ended" && (
           <button className="cbtn" onClick={restart}>

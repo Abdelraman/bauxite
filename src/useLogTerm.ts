@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ITheme, Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { copyOnSelect } from "./copySelect";
 import { NoWrap, wideBox } from "./nowrap";
 import { THEME } from "./useShell";
 
@@ -14,6 +15,8 @@ export function useLogTerm({ active, fontSize, lineHeight, nowrap = false, theme
   const termRef = useRef<Terminal | null>(null);
   const layoutRef = useRef<() => void>(() => {});
   const resetRef = useRef<() => void>(() => {});
+  // Shown for a moment after a selection is copied.
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const el = host.current!;
@@ -46,7 +49,9 @@ export function useLogTerm({ active, fontSize, lineHeight, nowrap = false, theme
     termRef.current = term;
     const ro = new ResizeObserver(() => layout());
     ro.observe(el);
+    const stopCopy = copyOnSelect(term, setCopied);
     return () => {
+      stopCopy();
       ro.disconnect();
       wide?.dispose();
       term.dispose();
@@ -74,6 +79,7 @@ export function useLogTerm({ active, fontSize, lineHeight, nowrap = false, theme
 
   return {
     host,
+    copied,
     write: (data: string) => termRef.current?.write(data),
     clear: () => {
       termRef.current?.reset();

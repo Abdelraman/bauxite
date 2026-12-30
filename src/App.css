@@ -763,6 +763,8 @@ button.url:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 }
 .copied.show { opacity: 1; transform: none; }
 .copied:not(.show) { padding: 0; }
+/* over a plain-text log: solid, so the lines under it don't show through */
+.copied.copied-float { position: fixed; z-index: 70; padding: 0 9px; background: #1f3a2a; }
 @media (prefers-reduced-motion: reduce) { .copied { transition: none; } }
 
 /* ---------- settings ---------- */
@@ -1632,6 +1634,7 @@ button.run-chip.stopping { cursor: default; opacity: 0.5; animation: chip-fade 1
 .console-env:last-child { margin-right: 4px; }
 .remote-console.tinted.production > .console-head { --c-dim: #ffe3df; --c-ink: #fff; --c-raise: #a8180f; --c-hover: #8f130b; background: #c91f14; }
 .remote-console.tinted.production .console-env { background: #fff; color: #b3170d; }
+.remote-console.tinted.production .copied { background: #a8180f; color: #fff; }
 .remote-console.tinted.production .console-machine svg { color: #fff; }
 .remote-console.tinted.production .console-dot { background: rgba(255, 255, 255, 0.45); }
 .remote-console.tinted.production.open .console-dot, .remote-console.tinted.production .console-dot.live { background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25); }

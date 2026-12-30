@@ -1,7 +1,8 @@
 import { api, Project } from "./api";
 import CommandBar from "./CommandBar";
 import { presetsFor } from "./commands";
-import { Check, Refresh, Server } from "./icons";
+import { Refresh, Server } from "./icons";
+import { Copied } from "./copySelect";
 import { useShell } from "./useShell";
 
 /** A login shell in the machine, opened in the project folder. */
@@ -65,13 +66,7 @@ export default function TerminalPane({
         }
         extra={
           <>
-          <span className={`copied ${copied ? "show" : ""}`} aria-live="polite">
-            {copied && (
-              <>
-                <Check size={13} /> Copied
-              </>
-            )}
-          </span>
+          <Copied show={copied} />
           {state === "ended" && (
             <button className="cbtn" onClick={restart}>
               <Refresh size={14} /> New shell

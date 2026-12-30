@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
-import { Check, Plus, TerminalIcon } from "./icons";
+import { Plus, TerminalIcon } from "./icons";
+import { Copied } from "./copySelect";
 import { ShellState, useShell } from "./useShell";
 
 type Tab = { id: number; title: string; state: ShellState };
@@ -171,13 +172,7 @@ function MacShell({
   return (
     <div className="mac-shell" hidden={!active}>
       {error && <div className="console-error">{error}</div>}
-      <span className={`copied mac-copied ${copied ? "show" : ""}`} aria-live="polite">
-        {copied && (
-          <>
-            <Check size={13} /> Copied
-          </>
-        )}
-      </span>
+      <Copied show={copied} className="mac-copied" />
       <div className="term" ref={host} />
     </div>
   );

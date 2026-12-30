@@ -4,6 +4,7 @@ import { errorText } from "./api";
 import { Logs, Pencil, Play, Stop, Trash } from "./icons";
 import { remoteApi, RemoteServer, TailEnd, TailOutput, unknownHostKey } from "./remoteApi";
 import { useRemoteLook } from "./remoteTheme";
+import { Copied } from "./copySelect";
 import { useLogTerm } from "./useLogTerm";
 
 type Props = {
@@ -105,6 +106,7 @@ function LogFollower({
           <span className="console-path" title={fullPath}>{fullPath}</span>
         </span>
         <span className="spacer" />
+        <Copied show={log.copied} />
         <span className="console-env">{server.label}</span>
         <button className="cbtn" onClick={() => log.clear()} title="Clear">
           <Trash size={14} /> Clear
