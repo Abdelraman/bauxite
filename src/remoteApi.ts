@@ -62,8 +62,15 @@ export type ImportPlan = {
 };
 export type Imported = { added: number; replaced: number; kept: number; linked: number; waiting: number };
 
-/** Sent on `window` when servers changed outside the servers pages, so open lists reload. */
+/** Sent on `window` when saved servers or their links changed, so every open list reloads. */
 export const SERVERS_CHANGED = "bauxite:servers-changed";
+export const serversChanged = () => window.dispatchEvent(new Event(SERVERS_CHANGED));
+/** Tells the open lists once the change is saved. */
+export async function changing<T>(call: Promise<T>): Promise<T> {
+  const out = await call;
+  serversChanged();
+  return out;
+}
 
 /** From the server's /etc/os-release. */
 export type ServerOs = { id: string; idLike: string; name: string; version: string; pretty: string };
@@ -124,7 +131,7 @@ export const remoteApi = {
   /** Saves the order of the project's servers. */
   reorder: (path: string, ids: string[]) => invoke<RemoteServer[]>("remote_reorder", { path, ids }),
   /** Recolours a server (everywhere it's used) without testing or reconnecting. */
-  setColor: (path: string, id: string, color: RemoteColor) => invoke<RemoteServer[]>("remote_set_color", { path, id, color }),
+  setColor: (path: string, id: string, color: RemoteColor) => changing(invoke<RemoteServer[]>("remote_set_color", { path, id, color })),
   /** Every server, with the projects that use it. */
   allServers: () => invoke<ServerUse[]>("remote_all_servers"),
   /**
@@ -133,15 +140,17 @@ export const remoteApi = {
    * `keyText`: a pasted private key.
    */
   save: (path: string, server: RemoteServer, secret?: string, keyText?: string) =>
-    invoke<{ server: RemoteServer; servers: RemoteServer[] }>("remote_save", { path, server, secret: secret ?? null, keyText: keyText ?? null }),
+    changing(
+      invoke<{ server: RemoteServer; servers: RemoteServer[] }>("remote_save", { path, server, secret: secret ?? null, keyText: keyText ?? null }),
+    ),
   /** In a project: unlinks the server. With path "": deletes it everywhere. */
-  remove: (path: string, id: string) => invoke<RemoteServer[]>("remote_delete", { path, id }),
+  remove: (path: string, id: string) => changing(invoke<RemoteServer[]>("remote_delete", { path, id })),
   /** Saves every server (and its secrets) to `file`, encrypted with `password`. Gives the count. */
   exportTo: (file: string, password: string) => invoke<number>("remote_export", { file, password }),
   importPreview: (file: string, password: string) => invoke<ImportPlan>("remote_import_preview", { file, password }),
   /** `replace`: file server ids that replace the one here. `map`: project folder name → project path. */
   importFrom: (file: string, password: string, replace: string[], map: Record<string, string>) =>
-    invoke<Imported>("remote_import", { file, password, replace, map }),
+    changing(invoke<Imported>("remote_import", { file, password, replace, map })),
   hasSecret: (id: string) => invoke<boolean>("remote_has_secret", { id }),
   sshConfigHosts: () => invoke<SshHost[]>("remote_ssh_config_hosts"),
   /** Laravel deploy steps; Horizon is terminated instead of queue:restart, and with Octane they end in octane:reload. */

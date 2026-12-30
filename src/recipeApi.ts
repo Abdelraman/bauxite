@@ -1,7 +1,7 @@
 import { createContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { ServerOs } from "./remoteApi";
+import { changing, serversChanged, type ServerOs } from "./remoteApi";
 
 export type FileRow = { file: string; path: string; env?: string };
 export type RecipeValue = string | boolean | string[] | FileRow[];
@@ -118,7 +118,7 @@ export const recipeApi = {
   runs: () => invoke<RecipeRun[]>("recipe_runs"),
   run: (id: string) => invoke<{ run: RecipeRun; log: string; seq: number }>("recipe_run", { id }),
   suggestProject: (id: string) => invoke<string | null>("recipe_suggest_project", { id }),
-  linkProject: (id: string, path: string) => invoke<void>("recipe_link_project", { id, path }),
+  linkProject: (id: string, path: string) => changing(invoke<void>("recipe_link_project", { id, path })),
 };
 
 /** sudo on the server wants a password; the text after the bar says why. */
@@ -128,6 +128,18 @@ export function sudoAsk(e: string): string | null {
 
 /** Opens the Recipes page with a server already picked. */
 export const OpenRecipes = createContext<(serverId: string) => void>(() => {});
+
+/** A finished run can add a login, or remove one with its links: the open server lists reload. */
+export function useRecipeServerChanges() {
+  useEffect(() => {
+    const un = listen<RecipeEvent>("recipe-run", ({ payload: e }) => {
+      if (e.kind === "run" && e.run.state !== "running") serversChanged();
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+}
 
 /** Every kept run, newest first, kept up to date. */
 export function useRecipeRuns(): RecipeRun[] {

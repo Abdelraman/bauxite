@@ -157,6 +157,21 @@ export default function RemotePane({
     return () => window.removeEventListener(SERVERS_CHANGED, reload);
   }, [reload]);
 
+  // A server deleted or unlinked elsewhere (another page, a recipe) closes its tab here. Only ones that
+  // were listed before: a server just linked can be open before the list has it.
+  const knownRef = useRef<string[]>([]);
+  useEffect(() => {
+    if (!servers) return;
+    const gone = knownRef.current.filter((id) => !servers.some((s) => s.id === id));
+    knownRef.current = servers.map((s) => s.id);
+    if (!gone.length) return;
+    const without = <T,>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([id]) => !gone.includes(id)));
+    setSeen(without);
+    setOpen(without);
+    setOrder((o) => o.filter((id) => !gone.includes(id)));
+    setCurrent((c) => (c && gone.includes(c) ? null : c));
+  }, [servers]);
+
   const usage = (id: string) => all.find((u) => u.id === id);
 
   // On the Servers page the search is focused whenever the list shows.

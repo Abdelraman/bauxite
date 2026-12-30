@@ -18,7 +18,7 @@ import { UpdateCard, useAppUpdate } from "./updates";
 import ServicesPage from "./ServicesPage";
 import ServersPage from "./ServersPage";
 import RecipesPage from "./RecipesPage";
-import { OpenRecipes, useRecipeRuns } from "./recipeApi";
+import { OpenRecipes, useRecipeRuns, useRecipeServerChanges } from "./recipeApi";
 import Dashboard from "./Dashboard";
 import { applyZoom, terminalLineHeight, terminalSize, uiZoom } from "./zoom";
 import { RemoteColors } from "./remoteTheme";
@@ -172,6 +172,7 @@ export default function App() {
   // Mounted once opened, so a half-filled form survives a look at another page.
   const [recipesVisited, setRecipesVisited] = useState(false);
   const [recipeRequest, setRecipeRequest] = useState<{ serverId: string; n: number } | null>(null);
+  useRecipeServerChanges();
   const recipeRunning = useRecipeRuns().some((r) => r.state === "running");
   const go = (p: Page) => {
     setSettingsOpen(false);
