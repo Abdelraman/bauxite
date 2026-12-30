@@ -73,7 +73,7 @@ export async function recipeMock(cmd: string, args: any, emit: (e: string, p: un
       if (q.get("recipe") === "down") throw "Timed out connecting to forge@203.0.113.24";
       return q.has("noapps") ? [] : [
         { path: "/var/www/dine", domains: ["dine.example.com", "www.dine.example.com"], certs: ["dine.example.com"], env: "production", runtime: "octane-frankenphp", size: 1.9e9, user: "dine_production_user", userStays: "", dbName: "dine_production", dbUser: "dine_production_user", dbStays: "" },
-        { path: "/var/www/dine_test", domains: ["test.dine.example.com"], certs: ["test.dine.example.com"], env: "staging", runtime: "php-fpm", size: 4.1e8, user: "dine_test_user", userStays: "", dbName: "dine_test", dbUser: "dine_test_user", dbStays: "" },
+        { path: "/var/www/dine_test", domains: ["test.dine.example.com"], certs: ["test.dine.example.com"], env: "test", runtime: "php-fpm", size: 4.1e8, user: "dine_test_user", userStays: "", dbName: "dine_test", dbUser: "dine_test_user", dbStays: "" },
         { path: "/home/forge/blog", domains: [], certs: [], env: "local", runtime: "", size: 9.3e7, user: "forge", userStays: "it can use sudo", dbName: "", dbUser: "", dbStays: "SQLite: a file in the project folder" },
       ];
     case "recipe_start": {

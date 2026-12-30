@@ -69,7 +69,7 @@
         "dev"
       ],
       "default": "production",
-      "help": "Goes into the user names (shop_production_user) and sets APP_ENV in .env:\nproduction → production, with APP_DEBUG=false\ntest, staging → staging, with APP_DEBUG=true\ndev → local, with APP_DEBUG=true\n(Laravel's own \"testing\" env is meant for PHPUnit, so it isn't used.)"
+      "help": "Goes into the user names (shop_production_user) and sets APP_ENV in .env:\nproduction → production, with APP_DEBUG=false\ntest → test, with APP_DEBUG=true\nstaging → staging, with APP_DEBUG=true\ndev → local, with APP_DEBUG=true\n(Laravel's own \"testing\" env is meant for PHPUnit, so it isn't used.)"
     },
     {
       "key": "base_dir",

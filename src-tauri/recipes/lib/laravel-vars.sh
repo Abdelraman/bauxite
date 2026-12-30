@@ -25,7 +25,10 @@ case "$DB$DBU" in *[!A-Za-z0-9_]*) fail "The database name and user can only use
 case "$ENVIRONMENT" in
   production) LARAVEL_ENV=production ;;
   dev) LARAVEL_ENV=local ;;
-  *) LARAVEL_ENV=staging ;;
+  # not "testing": Laravel takes that for a PHPUnit run (no CSRF check, for one)
+  test) LARAVEL_ENV=test ;;
+  staging) LARAVEL_ENV=staging ;;
+  *) fail "Unknown environment: $ENVIRONMENT" ;;
 esac
 PHPV=$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null || true)
 SOCK="/run/php/php$PHPV-fpm-$NAME.sock"
