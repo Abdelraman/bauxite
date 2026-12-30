@@ -99,7 +99,7 @@
       "key": "app_url",
       "label": "App URL",
       "type": "text",
-      "help": "APP_URL in .env, e.g. https://shop.example.com. Empty: https://<domain> when the Nginx site and HTTPS are on and the domain has a Let's Encrypt certificate, otherwise http://<domain> when the Nginx site is on, otherwise left as it is in .env."
+      "help": "APP_URL in .env, e.g. https://shop.example.com. It always starts with https:// in .env: typed without it, or with http://, it is changed to https://. Empty: https://<domain> when the Nginx site is on, otherwise the address already in .env, with https:// (localhost is left as it is)."
     },
     {
       "key": "no_dev",
@@ -311,7 +311,7 @@
       "label": "HTTPS with Let's Encrypt",
       "type": "toggle",
       "default": true,
-      "help": "Needs the Nginx site and certbot (installed by the PHP + Nginx + MariaDB recipe with Let's Encrypt on). Uses the domain's certificate, getting one if it has none, and redirects http to https; certbot's timer renews it. The domain's DNS must point at this server (behind Cloudflare's proxy, set it to DNS only while the certificate is issued). Runs last; if certbot is missing or can't get a certificate, the run fails here, after everything else is set up. Also adds a default HTTPS server (/etc/nginx/sites-enabled/000-termy-default-ssl, unless the server has one) that refuses names without a site of their own, e.g. the server's IP or a domain not set up yet, so they don't get another project's site.\nOff: the site is left as it is (HTTPS lines certbot added earlier stay), and an empty App URL becomes http://<domain>."
+      "help": "Needs the Nginx site and certbot (installed by the PHP + Nginx + MariaDB recipe with Let's Encrypt on). Uses the domain's certificate, getting one if it has none, and redirects http to https; certbot's timer renews it. The domain's DNS must point at this server (behind Cloudflare's proxy, set it to DNS only while the certificate is issued). Runs last; if certbot is missing or can't get a certificate, the run fails here, after everything else is set up. Also adds a default HTTPS server (/etc/nginx/sites-enabled/000-termy-default-ssl, unless the server has one) that refuses names without a site of their own, e.g. the server's IP or a domain not set up yet, so they don't get another project's site.\nOff: the site is left as it is (HTTPS lines certbot added earlier stay). App URL still starts with https://, so the site needs a certificate, or a proxy such as Cloudflare in front of it."
     },
     {
       "key": "redis_server",

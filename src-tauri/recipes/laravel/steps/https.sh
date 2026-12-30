@@ -8,7 +8,6 @@ fi
 # @include nginx-backup
 command -v certbot >/dev/null || fail "HTTPS is on, but certbot isn't installed, so $DOMAIN is served over http only.
 Run the PHP + Nginx + MariaDB recipe with Let's Encrypt on for $DOMAIN, then this recipe again (or turn HTTPS off)."
-cert="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
 # certbot's account normally comes from the LEMP recipe; without one, register without an email
 reg=""
 find /etc/letsencrypt/accounts -name regr.json 2>/dev/null | grep -q . || reg="--register-unsafely-without-email"
@@ -57,21 +56,4 @@ NGINX
 fi
 nginx -t
 systemctl reload nginx
-# an APP_URL left empty in the form follows the site to https
-if [ -z "$APP_URL" ] && [ -s "$cert" ]; then
-  cd "$APP_DIR"
-  if as_owner grep -qxF "APP_URL='http://$DOMAIN'" .env; then
-    as_owner sed -i "s#^APP_URL='http://$DOMAIN'\$#APP_URL='https://$DOMAIN'#" .env
-    as_owner php artisan config:cache
-    echo "APP_URL is now https://$DOMAIN"
-    # the programs started in earlier steps still have the old config (this step runs last, so a
-    # failed certificate doesn't skip them)
-    if [ -e "$SUP_FILE" ]; then
-      for prog in $(sup_programs "$SUP_FILE"); do
-        echo "Restarting $prog for the new APP_URL"
-        supervisorctl restart "$prog:*"
-      done
-    fi
-  fi
-fi
 echo "https://$DOMAIN is live${WWW_NAME:+ ($WWW_NAME redirects to it)}; certbot's timer renews the certificate"

@@ -1,10 +1,10 @@
 # @include laravel-vars
 cd "$APP_DIR"
-url="$APP_URL"
-if [ -z "$url" ] && [ -n "$NGINX" ] && [ -n "$DOMAIN" ]; then
-  # the HTTPS step after the Nginx one switches this to https if it gets a certificate later
-  if [ -n "$HTTPS" ] && [ -s "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then url="https://$DOMAIN"; else url="http://$DOMAIN"; fi
-fi
+# APP_URL always starts with https://, however it was typed in the form
+url=$(printf '%s' "$APP_URL" | sed -E 's#^[[:space:]]+##; s#[[:space:]]+$##; s#^https?://##I; s#^/+##')
+case "$url" in *://*) fail "The app URL must be a web address, e.g. https://shop.example.com" ;; esac
+if [ -z "$url" ] && [ -n "$NGINX" ]; then url="$DOMAIN"; fi
+if [ -n "$url" ]; then url="https://$url"; fi
 case "$DB_PASSWORD$url" in *"'"*) fail "The database password and app URL can't contain a single quote" ;; esac
 # the folder belongs to the project user: never let root follow a link they planted
 [ ! -L .env ] || fail ".env is a symlink; replace it with a regular file"
@@ -25,7 +25,15 @@ if [ -n "$APP_TITLE" ]; then
 fi
 set_env APP_ENV "$LARAVEL_ENV"
 set_env APP_DEBUG "$debug"
-if [ -n "$url" ]; then set_env APP_URL "'$url'"; fi
+if [ -n "$url" ]; then
+  set_env APP_URL "'$url'"
+else
+  # nothing to go by in the form: the address already in .env gets https:// too, unless it's this machine
+  as_owner sed -i -E "/^APP_URL=[\"']?(https:|(http:\/\/)?(localhost|127\.0\.0\.1)([:\/\"' ]|\$))/I! s#^(APP_URL=[\"']?)(http://)?([a-z0-9])#\1https://\3#I" .env
+fi
+if [ -z "$HTTPS" ] && as_owner grep -q "^APP_URL=[\"']\?https:" .env; then
+  echo "Note: APP_URL uses https, but HTTPS is off in this recipe: the site needs a certificate, or a proxy such as Cloudflare in front of it"
+fi
 # key:generate needs the line to exist
 as_owner grep -q '^APP_KEY=' .env || set_env APP_KEY ''
 set_env DB_CONNECTION mysql
