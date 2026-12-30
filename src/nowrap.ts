@@ -5,6 +5,13 @@ import type { FitAddon } from "@xterm/addon-fit";
 const MAX_COLS = 500;
 
 /**
+ * How long after a full-screen app leaves the alternate screen the lines behind it get their width back, in ms.
+ * On every resize nano leaves that screen and enters it again. Over SSH the two can arrive apart: widening in
+ * between resizes nano again, and it would flicker between both widths for good.
+ */
+const LEAVE_DELAY = 250;
+
+/**
  * Keeps long lines on one row: the terminal is as wide as its longest line and `host` scrolls sideways.
  * The terminal must be opened in `box`, a `.term-wide` element inside `host`.
  *
@@ -17,6 +24,9 @@ export class NoWrap {
   private from: ReturnType<Terminal["registerMarker"]> | undefined;
   private rows = 0;
   private frame = 0;
+  /** a full-screen app has the terminal, or left it only just now */
+  private full = false;
+  private leaving = 0;
   private readonly subs: { dispose(): void }[];
 
   constructor(
@@ -26,18 +36,20 @@ export class NoWrap {
     private readonly box: HTMLElement,
     private readonly shell = false,
   ) {
-    this.subs = [term.onWriteParsed(() => this.schedule()), term.buffer.onBufferChange(() => this.schedule())];
+    this.subs = [term.onWriteParsed(() => this.schedule()), term.buffer.onBufferChange(() => this.switched())];
+    this.full = shell && term.buffer.active.type === "alternate";
     host.addEventListener("scroll", this.pinScrollbar);
   }
 
   /** Fits rows to the host, and columns to the host or the longest line. */
   layout(): void {
-    const { term, host, box } = this;
+    const { term, host, box, full } = this;
     if (host.offsetParent === null) return;
+    // nothing to scroll to in a full-screen app; a scrollbar left from the wide lines would cost it a row for a moment
+    host.style.overflowX = full ? "hidden" : "";
     box.style.width = `${host.clientWidth}px`;
     const dims = this.fit.proposeDimensions();
     if (!dims || !Number.isFinite(dims.cols)) return;
-    const full = this.shell && term.buffer.active.type === "alternate";
     if (term.buffer.active.type === "normal") this.scan(); // output since the last frame
     const cols = full ? dims.cols : Math.max(dims.cols, Math.min(this.longest, MAX_COLS));
     // cell width from the screen as drawn now (xterm repaints the new size a frame later)
@@ -82,6 +94,7 @@ export class NoWrap {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.leaving);
     for (const s of this.subs) s.dispose();
     this.from?.dispose();
     this.host.removeEventListener("scroll", this.pinScrollbar);
@@ -91,6 +104,19 @@ export class NoWrap {
     this.longest = 0;
     this.from?.dispose();
     this.from = undefined;
+  }
+
+  private switched(): void {
+    if (this.shell) {
+      clearTimeout(this.leaving);
+      if (this.term.buffer.active.type === "alternate") this.full = true;
+      else
+        this.leaving = window.setTimeout(() => {
+          this.full = false;
+          this.layout();
+        }, LEAVE_DELAY);
+    }
+    this.schedule();
   }
 
   private schedule(): void {
@@ -108,7 +134,7 @@ export class NoWrap {
       if (buf.length < this.rows || this.cleared()) this.forget();
       this.scan();
       this.rows = buf.length;
-      if (this.longest !== before || this.leftAlternate()) this.layout();
+      if (this.longest !== before) this.layout();
     });
   }
 
@@ -119,11 +145,6 @@ export class NoWrap {
     if (!this.from || this.from.isDisposed || cursor >= this.from.line) return false;
     for (let y = cursor + 1; y <= this.from.line; y++) if (buf.getLine(y)?.translateToString(true).trim()) return false;
     return true;
-  }
-
-  /** Still at the visible width a full-screen app was given, narrower than the lines it covered. */
-  private leftAlternate(): boolean {
-    return this.shell && this.term.cols < Math.min(this.longest, MAX_COLS);
   }
 
   /** Measures logical lines from `from` (a wrapped row continues the line above it). */

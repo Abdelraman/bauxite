@@ -114,7 +114,7 @@
       "label": "Database name",
       "type": "text",
       "default": "{{app_name}}_{{environment}}",
-      "help": "The MariaDB database to create (utf8mb4) if it doesn't exist.\nFollows <project>_<environment> (e.g. dine_production) until you edit it; empty it to go back.",
+      "help": "The MariaDB database to create (utf8mb4) if it doesn't exist.\nFollows <project>_<environment> (e.g. dine_production) until you edit it; empty it to go back. A project name that already ends in the environment doesn't get it twice (dine_test on test stays dine_test).",
       "required": true
     },
     {
@@ -370,7 +370,7 @@
       "type": "textarea",
       "when": "queue=horizon",
       "default": "[program:{{name}}_{{env}}_horizon]\nprocess_name=%(program_name)s\ncommand=/usr/bin/php{{php}} {{path}}/artisan horizon\ndirectory={{path}}\nuser={{user}}\nautostart=true\nautorestart=true\nstopasgroup=true\nkillasgroup=true\nstopwaitsecs=3600\nredirect_stderr=true\nstdout_logfile=/var/log/supervisor/{{name}}_{{env}}_horizon.log",
-      "help": "Added to /etc/supervisor/conf.d/<project name>_<environment>.conf (e.g. dine_test.conf). {{name}} is the project name and {{env}} the environment (dine and test, so the program is dine_test_horizon); {{path}}, {{user}} and {{php}} are filled in. Keep the program named {{name}}_{{env}}_horizon.\nKeep numprocs at 1: Horizon starts its own workers (set in config/horizon.php). stopwaitsecs should be longer than your longest job."
+      "help": "Added to /etc/supervisor/conf.d/<project name>_<environment>.conf (e.g. dine_test.conf). {{name}} is the project name and {{env}} the environment (dine and test, so the program is dine_test_horizon; a project already named dine_test gets the same, not dine_test_test_horizon); {{path}}, {{user}} and {{php}} are filled in. Keep the program named {{name}}_{{env}}_horizon.\nKeep numprocs at 1: Horizon starts its own workers (set in config/horizon.php). stopwaitsecs should be longer than your longest job."
     },
     {
       "key": "supervisor_conf",

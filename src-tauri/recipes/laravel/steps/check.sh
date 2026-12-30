@@ -7,6 +7,35 @@ for cmd in php composer nginx mariadb; do command -v "$cmd" >/dev/null || missin
 [ -z "$missing" ] || fail "Not installed:$missing. Run the PHP + Nginx + MariaDB recipe first, with Composer on."
 [ -d "/etc/php/$PHPV/fpm/pool.d" ] || fail "php runs PHP $PHPV, but PHP-FPM $PHPV isn't installed"
 [ "$NAME" != www ] || fail "Pick another project name: www is PHP-FPM's default pool"
+env_of() { sed -n "s/^$2=//p" "$1/.env" 2>/dev/null | tail -n 1 | tr -d "\"' \r" || true; }
+owner_of() { stat -c %U "$1" 2>/dev/null || true; }
+case "$NAME" in
+  *_"$ENVIRONMENT")
+    # deployed when the environment was still added twice (dine_test_test): going on with the new
+    # names would point the app at a new, empty database
+    twice="$NAME"_"$ENVIRONMENT"
+    keep=""
+    if [ "$DB" = "$NAME" ] && [ "$(env_of "$APP_DIR" DB_DATABASE)" = "$twice" ]; then keep="$keep
+  Database name: $twice"; fi
+    if [ "$DBU" = "$NAME"_user ] && [ "$(env_of "$APP_DIR" DB_USERNAME)" = "$twice"_user ]; then keep="$keep
+  Database user: $twice""_user"; fi
+    if [ "$OWNER" = "$NAME"_user ] && [ "$(owner_of "$APP_DIR")" = "$twice"_user ]; then keep="$keep
+  Linux user: $twice""_user"; fi
+    [ -z "$keep" ] || fail "$APP_DIR already runs under other names. Nothing was changed; type these in the form and run again (they're remembered):$keep"
+    other="${NAME%_"$ENVIRONMENT"}"
+    ;;
+  *) other="$NAME"_"$ENVIRONMENT" ;;
+esac
+# dine and dine_test, both on test, come to the same names: neither may take over what the other uses
+other_dir="${BASE_DIR%/}/$other"
+if [ -d "$other_dir" ]; then
+  if grep -qsE "^[[:space:]]*directory[[:space:]]*=[[:space:]]*$other_dir/?[[:space:]]*$" "$SUP_FILE"; then
+    fail "$SUP_FILE already runs $other_dir; pick another project name or environment"
+  fi
+  [ "$(env_of "$other_dir" DB_DATABASE)" != "$DB" ] || fail "$other_dir already uses the database $DB; pick another database name"
+  [ "$(env_of "$other_dir" DB_USERNAME)" != "$DBU" ] || fail "$other_dir already uses the database user $DBU; pick another one"
+  [ "$(owner_of "$other_dir")" != "$OWNER" ] || fail "$other_dir already belongs to the Linux user $OWNER; pick another one"
+fi
 root_mysql -e 'SELECT 1' >/dev/null || fail "Can't log in to MariaDB as root, check the root password"
 if [ -n "$IMPORT_DB" ]; then
   [ "$MIGRATE" != 'migrate:fresh --seed' ] || fail "migrate:fresh --seed would drop the imported tables; pick migrate (or off) to import a dump"

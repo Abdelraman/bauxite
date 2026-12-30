@@ -17,11 +17,20 @@ fi
 case "$SUP_ENV" in *[!a-z0-9_]*) fail "Environment: lowercase letters, digits and _ (e.g. production)" ;; esac
 # all of the project's Supervisor programs (queue worker or Horizon, Reverb, Octane) are in this one
 # file, <project>_<environment>.conf (e.g. dine_test.conf), named <project>_<environment>_<program>
-# (dine_test_worker, dine_test_reverb, dine_test_octane)
+# (dine_test_worker, dine_test_reverb, dine_test_octane). A project name that already ends in the
+# environment doesn't get it twice: dine_test on test is dine_test_worker, not dine_test_test_worker
 OLD_SUP_FILE="/etc/supervisor/conf.d/$NAME.conf"
 if [ -n "$SUP_ENV" ]; then
   SUP_NAME="$NAME"_"$SUP_ENV"
   SUP_FILE="/etc/supervisor/conf.d/$SUP_NAME.conf"
+  case "$NAME" in
+    *_"$SUP_ENV")
+      # deployed when it was still added twice: the file and the programs stay as they are on the
+      # server until they're renamed by hand
+      if [ ! -f "$SUP_FILE" ] || [ -e "$OLD_SUP_FILE" ]; then SUP_FILE="$OLD_SUP_FILE"; fi
+      grep -qsE "^[[:space:]]*\[program:$SUP_NAME"_ "$SUP_FILE" || SUP_NAME="$NAME"
+      ;;
+  esac
 else
   SUP_NAME="$NAME"
   SUP_FILE="$OLD_SUP_FILE"

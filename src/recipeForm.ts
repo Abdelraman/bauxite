@@ -33,9 +33,16 @@ const FILTERS: Record<string, (v: string) => string> = {
       .join(" "),
 };
 
+/** `{{a}}_{{b}}` is just `a` when that already ends in `_b`: dine_test on test isn't dine_test_test. The scripts name Supervisor programs the same way. */
+const joinOnce = (t: string, values: RecipeValues) =>
+  t.replace(/\{\{(\w+)\}\}_\{\{(\w+)\}\}/g, (both, a: string, b: string) => {
+    const end = asText(values[b]).trim();
+    return end && asText(values[a]).trim().endsWith(`_${end}`) ? `{{${a}}}` : both;
+  });
+
 /** `{{key|filter}}`, filled in with the form's values. */
 export const fill = (t: string, values: RecipeValues) =>
-  t.replace(/\{\{(\w+)((?:\|\w+)*)\}\}/g, (_, key: string, filters: string) =>
+  joinOnce(t, values).replace(/\{\{(\w+)((?:\|\w+)*)\}\}/g, (_, key: string, filters: string) =>
     filters.split("|").filter(Boolean).reduce((v, f) => FILTERS[f]?.(v) ?? v, asText(values[key]).trim()),
   );
 

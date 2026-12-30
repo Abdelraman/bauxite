@@ -50,6 +50,8 @@ fill() {
   local t=$1 n=${2:-$NAME}
   if [[ $t == *'{{env}}'* ]]; then
     n=$NAME
+    # the project and its environment together: once when the name already ends in it
+    t=${t//'{{name}}_{{env}}'/$SUP_NAME}
     # no environment (projects deployed before environments): dine_{{env}}_horizon → dine_horizon
     [ -n "$SUP_ENV" ] || t=${t//'_{{env}}'/}
     t=${t//'{{env}}'/$SUP_ENV}
